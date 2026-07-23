@@ -14,18 +14,6 @@ interface StoryProps extends StoryData {
   urgent?: boolean
 }
 
-const SubComponent = () => {
-  return <div>test</div>
-}
-
-const FullComponent = () => {
-  return <div className="FullComponent">test</div>
-}
-
-const SubWrapper = ({ children }: { children: React.ReactNode }) => {
-  return <div>{children}</div>
-}
-
 const Story = ({
   title,
   subtitle,
@@ -50,9 +38,6 @@ const Story = ({
       <main>
         <img src={image} alt={title} />
         <p>{snippet}</p>
-        <SubWrapper>
-          <FullComponent />
-        </SubWrapper>
       </main>
       <footer>
         <a href={link} target="_blank" rel="noopener noreferrer">

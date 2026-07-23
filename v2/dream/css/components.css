@@ -160,8 +160,17 @@
     font-size: 1.2rem;
   }
 
+  article.Story.compact > .Byline {
+    display: none;
+  }
+
+  article.Story.compact > main {
+    order: -1;
+  }
+
   article.Story.compact > main > img {
     width: 10rem;
+    aspect-ratio: 4 / 3;
   }
 
   article.Story.compact > main > p {
@@ -170,6 +179,24 @@
 
   article.Story.compact > footer {
     display: none;
+  }
+
+  @media (max-width: 767px) {
+    article.Story.compact {
+      gap: 1rem;
+    }
+
+    article.Story.compact > header > h1 {
+      font-size: 1rem;
+    }
+
+    article.Story.compact > header > p {
+      font-size: 0.85rem;
+    }
+
+    article.Story.compact > main > img {
+      width: 6.5rem;
+    }
   }
 
   article.Story.urgent > header > h1 {

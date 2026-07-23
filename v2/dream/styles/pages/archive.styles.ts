@@ -1,5 +1,6 @@
 export const ArchivePage = {
   main: {
+    width: '100%',
     maxWidth: '42rem',
     margin: '0 auto',
     padding: '2rem',

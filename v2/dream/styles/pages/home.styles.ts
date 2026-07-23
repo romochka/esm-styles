@@ -1,5 +1,6 @@
 export const HomePage = {
   main: {
+    width: '100%', // в grid-родителе margin:auto отменяет stretch
     maxWidth: '64rem',
     margin: '0 auto',
     padding: '2rem',

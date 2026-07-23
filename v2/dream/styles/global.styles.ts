@@ -1,4 +1,8 @@
 export const global = {
+  '*': {
+    boxSizing: 'border-box',
+  },
+
   '@property --content-gap': {
     syntax: '<length>',
     inherits: true,

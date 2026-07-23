@@ -1,6 +1,10 @@
 /* Сгенерировано esm-styles v2, этаж «global» — не редактировать */
 
 @layer global {
+  * {
+    box-sizing: border-box;
+  }
+
   @property --content-gap {
     syntax: "<length>";
     inherits: true;

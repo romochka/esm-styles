@@ -234,18 +234,6 @@ declare namespace Markup {
   }
 
   /** components/story.tsx */
-  interface FullComponent {
-    div: FullComponent.div
-    [k: `@keyframes ${string}`]: Keyframes
-    [k: `@property --${string}`]: PropertyRule
-  }
-  namespace FullComponent {
-    interface div extends Css, Special<div> {
-      [k: `${string},${string}`]: div | undefined
-    }
-  }
-
-  /** components/story.tsx */
   interface Story {
     article: Story.article
     [k: `@keyframes ${string}`]: Keyframes
@@ -253,7 +241,7 @@ declare namespace Markup {
   }
   namespace Story {
     interface article extends Css, Special<article> {
-      [k: `${string},${string}`]: article | Boundary | article_header | article_main | article_footer | article_header_h1 | article_header_p | article_main_p | article_main_img | article_main_div | article_footer_a | undefined
+      [k: `${string},${string}`]: article | Boundary | article_header | article_main | article_footer | article_header_h1 | article_header_p | article_main_p | article_main_img | article_footer_a | undefined
       compact?: article
       urgent?: article
       Byline?: Boundary
@@ -263,7 +251,6 @@ declare namespace Markup {
       h1?: article_header_h1
       p?: article_header_p | article_main_p
       img?: article_main_img
-      div?: article_main_div
       a?: article_footer_a
     }
     interface article_header extends Css, Special<article_header> {
@@ -278,20 +265,15 @@ declare namespace Markup {
       [k: `${string},${string}`]: article_header_p | undefined
     }
     interface article_main extends Css, Special<article_main> {
-      [k: `${string},${string}`]: article_main | article_main_img | article_main_p | article_main_div | undefined
+      [k: `${string},${string}`]: article_main | article_main_img | article_main_p | undefined
       img?: article_main_img
       p?: article_main_p
-      div?: article_main_div
     }
     interface article_main_img extends Css, Special<article_main_img> {
       [k: `${string},${string}`]: article_main_img | undefined
     }
     interface article_main_p extends Css, Special<article_main_p> {
       [k: `${string},${string}`]: article_main_p | undefined
-    }
-    interface article_main_div extends Css, Special<article_main_div> {
-      [k: `${string},${string}`]: article_main_div | Boundary | undefined
-      FullComponent?: Boundary
     }
     interface article_footer extends Css, Special<article_footer> {
       [k: `${string},${string}`]: article_footer | article_footer_a | undefined

@@ -53,9 +53,16 @@ export const Story = {
         },
       },
 
+      Byline: {
+        display: 'none',
+      },
+
       main: {
+        order: -1,
+
         img: {
           width: '10rem',
+          aspectRatio: '4 / 3',
         },
         p: {
           display: 'none',
@@ -64,6 +71,25 @@ export const Story = {
 
       footer: {
         display: 'none',
+      },
+
+      '@mobile': {
+        gap: '1rem',
+
+        header: {
+          h1: {
+            fontSize: '1rem',
+          },
+          p: {
+            fontSize: '0.85rem',
+          },
+        },
+
+        main: {
+          img: {
+            width: '6.5rem',
+          },
+        },
       },
     },
 

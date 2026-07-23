@@ -2,6 +2,7 @@
 
 @layer pages {
   main.ArchivePage {
+    width: 100%;
     max-width: 42rem;
     margin: 0 auto;
     padding: 2rem;
@@ -41,6 +42,7 @@
   }
 
   main.HomePage {
+    width: 100%;
     max-width: 64rem;
     margin: 0 auto;
     padding: 2rem;
@@ -80,6 +82,7 @@
   }
 
   main.StoryPage {
+    width: 100%;
     max-width: 42rem;
     margin: 0 auto;
     padding: 2rem;
