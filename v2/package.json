@@ -1,0 +1,28 @@
+{
+  "name": "esm-styles",
+  "version": "2.0.0-alpha.0",
+  "description": "Зрячий CSS-компилятор: пары .tsx + .styles.ts, скелеты разметки, типы и диагностика",
+  "type": "module",
+  "engines": {
+    "node": ">=23.6"
+  },
+  "bin": {
+    "esm-styles": "src/cli.ts"
+  },
+  "exports": {
+    ".": {
+      "types": "./src/types.ts",
+      "default": "./src/types.ts"
+    },
+    "./api": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "csstype": "^3.2.3",
+    "esbuild": "^0.28.1",
+    "typescript": "^5.8.3"
+  }
+}

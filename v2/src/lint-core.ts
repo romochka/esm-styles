@@ -76,6 +76,124 @@ export const lintProject = (
     return coverage.get(name)!
   }
 
+  // --- разрешение ссылок на фрагменты ---------------------------------------
+  // Значение стиля может быть не литералом, а ссылкой: shorthand (doc,),
+  // идентификатор (sort: sort), доступ к свойству (...doc.h2) или spread.
+  // Литерал ищем по константам файла и его именованным импортам —
+  // иначе покрытие слепнет на вынесенных фрагментах.
+
+  const sourceCache = new Map<string, ts.SourceFile | null>()
+  const loadSource = (abs: string): ts.SourceFile | null => {
+    if (!sourceCache.has(abs)) {
+      try {
+        sourceCache.set(
+          abs,
+          ts.createSourceFile(
+            abs,
+            fs.readFileSync(abs, 'utf8'),
+            ts.ScriptTarget.Latest,
+            true
+          )
+        )
+      } catch {
+        sourceCache.set(abs, null)
+      }
+    }
+    return sourceCache.get(abs)!
+  }
+
+  const unwrapExpr = (e: ts.Expression): ts.Expression =>
+    ts.isSatisfiesExpression(e) ||
+    ts.isAsExpression(e) ||
+    ts.isParenthesizedExpression(e)
+      ? unwrapExpr(e.expression)
+      : e
+
+  const constInFile = (
+    sf: ts.SourceFile,
+    name: string
+  ): ts.Expression | undefined => {
+    let found: ts.Expression | undefined
+    sf.forEachChild((st) => {
+      if (!ts.isVariableStatement(st)) return
+      for (const d of st.declarationList.declarations) {
+        if (ts.isIdentifier(d.name) && d.name.text === name && d.initializer) {
+          found = d.initializer
+        }
+      }
+    })
+    return found
+  }
+
+  /** Файл и экспортное имя, откуда импортирован идентификатор. */
+  const importOf = (
+    sf: ts.SourceFile,
+    name: string
+  ): { source: ts.SourceFile; exported: string } | undefined => {
+    let spec: string | undefined
+    let exported = name
+    sf.forEachChild((st) => {
+      if (!ts.isImportDeclaration(st) || !st.importClause) return
+      if (!ts.isStringLiteral(st.moduleSpecifier)) return
+      const nb = st.importClause.namedBindings
+      if (nb && ts.isNamedImports(nb)) {
+        for (const el of nb.elements) {
+          if (el.name.text === name) {
+            spec = st.moduleSpecifier.text
+            exported = el.propertyName?.text ?? name
+          }
+        }
+      }
+      if (st.importClause.name?.text === name) spec = st.moduleSpecifier.text
+    })
+    if (!spec || !spec.startsWith('.')) return undefined
+    const base = path.resolve(path.dirname(sf.fileName), spec)
+    for (const abs of [base, `${base}.ts`]) {
+      if (fs.existsSync(abs) && fs.statSync(abs).isFile()) {
+        const source = loadSource(abs)
+        if (source) return { source, exported }
+      }
+    }
+    return undefined
+  }
+
+  const resolvingRefs = new Set<string>()
+
+  /** Объектный литерал по выражению: литерал как есть; идентификатор — по
+   *  константам и импортам его файла; a.b — свойство разрешённого литерала. */
+  const literalOf = (
+    expr: ts.Expression
+  ): ts.ObjectLiteralExpression | undefined => {
+    const e = unwrapExpr(expr)
+    if (ts.isObjectLiteralExpression(e)) return e
+    if (ts.isIdentifier(e)) {
+      const sf = e.getSourceFile()
+      const refKey = `${sf.fileName}::${e.text}`
+      if (resolvingRefs.has(refKey)) return undefined
+      resolvingRefs.add(refKey)
+      try {
+        const local = constInFile(sf, e.text)
+        if (local) return literalOf(local)
+        const imported = importOf(sf, e.text)
+        const init = imported && constInFile(imported.source, imported.exported)
+        return init ? literalOf(init) : undefined
+      } finally {
+        resolvingRefs.delete(refKey)
+      }
+    }
+    if (ts.isPropertyAccessExpression(e)) {
+      const base = literalOf(e.expression)
+      if (!base) return undefined
+      for (const p of base.properties) {
+        if (!ts.isPropertyAssignment(p)) continue
+        const n = ts.isStringLiteral(p.name) ? p.name.text : p.name.getText()
+        if (n === e.name.text) return literalOf(p.initializer)
+      }
+      return undefined
+    }
+    return undefined
+  }
+
   const walkStyle = (
     obj: ts.ObjectLiteralExpression,
     node: SkeletonNode,
@@ -87,18 +205,36 @@ export const lintProject = (
     cov.nodes.add(node)
 
     for (const prop of obj.properties) {
-      if (!ts.isPropertyAssignment(prop)) continue
-      const key = ts.isStringLiteral(prop.name)
-        ? prop.name.text
-        : prop.name.getText()
-      const value = prop.initializer
-      if (!ts.isObjectLiteralExpression(value)) continue // скалярное свойство
+      let key: string
+      let value: ts.ObjectLiteralExpression
+      if (ts.isPropertyAssignment(prop)) {
+        key = ts.isStringLiteral(prop.name)
+          ? prop.name.text
+          : prop.name.getText()
+        const lit = literalOf(prop.initializer)
+        if (!lit) continue // скалярное свойство
+        value = lit
+      } else if (ts.isShorthandPropertyAssignment(prop)) {
+        key = prop.name.text
+        const lit = literalOf(prop.name)
+        if (!lit) continue
+        value = lit
+      } else if (ts.isSpreadAssignment(prop)) {
+        // spread вклеивает фрагмент в текущий узел
+        const lit = literalOf(prop.expression)
+        if (lit) walkStyle(lit, node, nodePath, component, file)
+        continue
+      } else {
+        continue
+      }
 
       // служебные ключи — тот же узел
       if (/^[:@[]/.test(key)) {
         walkStyle(value, node, nodePath, component, file)
         continue
       }
+      // соседи ('+ x' / '~ x'): разметка соседа неизвестна — молчим
+      if (/^[+~]/.test(key)) continue
       // '.класс-тёзка-тега' — класс текущего узла
       if (key.startsWith('.')) {
         cov.classes.add(`${nodePath.join(' > ')}::${key.slice(1)}`)
@@ -190,6 +326,7 @@ export const lintProject = (
     fs.readdirSync(opts.stylesDir, { recursive: true }) as string[]
   )
     .filter((f) => f.endsWith('.styles.ts'))
+    .filter((f) => !f.includes('node_modules'))
     .sort()
 
   for (const rel of styleFiles) {

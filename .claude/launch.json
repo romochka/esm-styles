@@ -6,6 +6,17 @@
       "runtimeExecutable": "node",
       "runtimeArgs": ["v2/src/serve.ts"],
       "port": 4321
+    },
+    {
+      "name": "truestory-web",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "dev",
+        "--prefix",
+        "/Users/romochka/Multiverse/truestory-newstyles/packages/web"
+      ],
+      "port": 5173
     }
   ]
 }

@@ -69,10 +69,6 @@ export const Story = {
         },
       },
 
-      footer: {
-        display: 'none',
-      },
-
       '@mobile': {
         gap: '1rem',
 

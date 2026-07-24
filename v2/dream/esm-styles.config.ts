@@ -22,6 +22,10 @@ export default {
 
   tokensPath: './tokens',
 
+  // dream живёт внутри репозитория пакета — типы берём относительным
+  // путём; во внешнем проекте это поле не нужно (умолчание 'esm-styles')
+  typesImport: '../../src/types',
+
   collections: {
     theme: {
       // светло-тёмная ось: цвета один раз через light-dark(),

@@ -5,10 +5,12 @@
 import ts from 'typescript'
 
 /** Использование компонента в разметке; slot — JSX-дети места использования
- *  ('#slot'-псевдоузел), нужны для вклейки в прозрачные обёртки. */
+ *  ('#slot'-псевдоузел), classes — className места использования
+ *  (нужны для прозрачных обёрток и карты renders). */
 export type ComponentUsage = {
   name: string
   slot?: SkeletonNode
+  classes?: string[]
 }
 
 export type SkeletonNode = {
@@ -35,6 +37,9 @@ export type ComponentSkeleton = {
 const kebabToCamel = (s: string): string =>
   s.replace(/-([a-z0-9])/g, (_, c: string) => c.toUpperCase())
 
+/** Обрывки шаблонов (`${a}-to-${b}` даёт '-to-') — не классы. */
+const isClassWord = (c: string): boolean => /^[A-Za-z][A-Za-z0-9-]*$/.test(c)
+
 const words = (text: string): string[] => text.split(/\s+/).filter(Boolean)
 
 /** Собирает все строковые литералы из значения className
@@ -42,6 +47,17 @@ const words = (text: string): string[] => text.split(/\s+/).filter(Boolean)
 const collectClassWords = (init: ts.Node, out: string[]): void => {
   if (ts.isStringLiteral(init) || ts.isNoSubstitutionTemplateLiteral(init)) {
     out.push(...words(init.text))
+    return
+  }
+  // объектная форма cl/clsx: { active: cond } — имена свойств и есть классы
+  if (ts.isObjectLiteralExpression(init)) {
+    for (const p of init.properties) {
+      if (!ts.isPropertyAssignment(p) && !ts.isShorthandPropertyAssignment(p))
+        continue
+      if (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) {
+        out.push(...words(p.name.text))
+      }
+    }
     return
   }
   if (ts.isTemplateExpression(init)) {
@@ -138,11 +154,32 @@ const attachElement = (
       if (content.children.length || content.components.length || content.free)
         slot = content
     }
+    // className места использования — для карты renders
+    const raw: string[] = []
+    for (const attr of opening.attributes.properties) {
+      if (
+        ts.isJsxAttribute(attr) &&
+        attr.name.getText() === 'className' &&
+        attr.initializer
+      ) {
+        collectClassWords(resolveClassNameSource(attr.initializer), raw)
+      }
+    }
+    const classes = [...new Set(raw)].filter(isClassWord).map(kebabToCamel)
+
     const existing = parent.components.find((u) => u.name === tag)
-    if (!existing) parent.components.push({ name: tag, slot })
-    else if (slot) {
-      if (existing.slot) mergeNode(existing.slot, slot)
-      else existing.slot = slot
+    if (!existing) {
+      parent.components.push({ name: tag, slot, classes })
+    } else {
+      if (slot) {
+        if (existing.slot) mergeNode(existing.slot, slot)
+        else existing.slot = slot
+      }
+      for (const cls of classes) {
+        if (!existing.classes?.includes(cls)) {
+          existing.classes = [...(existing.classes ?? []), cls]
+        }
+      }
     }
     return
   }
@@ -201,7 +238,9 @@ const buildNode = (
       node.free = true
   }
 
-  node.classes = [...new Set(node.classes)].map(kebabToCamel)
+  node.classes = [...new Set(node.classes)]
+    .filter(isClassWord)
+    .map(kebabToCamel)
 
   if (ts.isJsxElement(jsx)) {
     for (const child of jsx.children) visitJsxChild(child, node)
@@ -219,8 +258,25 @@ const unwrapJsx = (
   return undefined
 }
 
+type FunctionLike =
+  | ts.ArrowFunction
+  | ts.FunctionDeclaration
+  | ts.FunctionExpression
+
+/** const X = memo(fn), memo(forwardRef(fn)) — достаём функцию из HOC. */
+const unwrapHoc = (expr: ts.Expression): FunctionLike | undefined => {
+  if (ts.isArrowFunction(expr) || ts.isFunctionExpression(expr)) return expr
+  if (ts.isCallExpression(expr)) {
+    for (const arg of expr.arguments) {
+      const inner = unwrapHoc(arg)
+      if (inner) return inner
+    }
+  }
+  return undefined
+}
+
 const findRootJsx = (
-  fn: ts.ArrowFunction | ts.FunctionDeclaration
+  fn: FunctionLike
 ): ts.JsxElement | ts.JsxSelfClosingElement | ts.JsxFragment | undefined => {
   const body = fn.body
   if (!body) return undefined
@@ -248,21 +304,14 @@ export const extractComponents = (
     ts.ScriptKind.TSX
   )
 
-  const candidates: {
-    name: string
-    fn: ts.ArrowFunction | ts.FunctionDeclaration
-  }[] = []
+  const candidates: { name: string; fn: FunctionLike }[] = []
 
   sourceFile.forEachChild((node) => {
     if (ts.isVariableStatement(node)) {
       for (const decl of node.declarationList.declarations) {
-        if (
-          ts.isIdentifier(decl.name) &&
-          decl.initializer &&
-          ts.isArrowFunction(decl.initializer)
-        ) {
-          candidates.push({ name: decl.name.text, fn: decl.initializer })
-        }
+        if (!ts.isIdentifier(decl.name) || !decl.initializer) continue
+        const fn = unwrapHoc(decl.initializer)
+        if (fn) candidates.push({ name: decl.name.text, fn })
       }
     }
     if (ts.isFunctionDeclaration(node) && node.name) {
@@ -273,7 +322,39 @@ export const extractComponents = (
   const skeletons: ComponentSkeleton[] = []
   for (const { name, fn } of candidates) {
     if (!/^[A-Z]/.test(name)) continue
-    const jsx = findRootJsx(fn)
+    let jsx:
+      | ts.JsxElement
+      | ts.JsxSelfClosingElement
+      | ts.JsxFragment
+      | undefined = findRootJsx(fn)
+    if (!jsx) continue
+
+    // провайдер-обёртки на корне (<Provider><section …>): смотрим сквозь,
+    // пока у PascalCase-корня ровно один элемент-ребёнок; className,
+    // переданный обёртке, достаётся настоящему корню (кейс <Resizer
+    // className="Island">)
+    const passedClasses: string[] = []
+    while (jsx && !ts.isJsxFragment(jsx)) {
+      const opening = ts.isJsxElement(jsx) ? jsx.openingElement : jsx
+      if (!/^[A-Z]/.test(opening.tagName.getText())) break
+      for (const attr of opening.attributes.properties) {
+        if (
+          ts.isJsxAttribute(attr) &&
+          attr.name.getText() === 'className' &&
+          attr.initializer
+        ) {
+          collectClassWords(resolveClassNameSource(attr.initializer), passedClasses)
+        }
+      }
+      if (!ts.isJsxElement(jsx)) { jsx = undefined; break }
+      const elementChildren: (ts.JsxElement | ts.JsxSelfClosingElement)[] =
+        jsx.children.filter(
+          (c): c is ts.JsxElement | ts.JsxSelfClosingElement =>
+            ts.isJsxElement(c) || ts.isJsxSelfClosingElement(c)
+        )
+      if (elementChildren.length !== 1) { jsx = undefined; break }
+      jsx = elementChildren[0]
+    }
     if (!jsx) continue
 
     if (ts.isJsxFragment(jsx)) {
@@ -285,9 +366,42 @@ export const extractComponents = (
 
     const root = buildNode(jsx)
     if (!root) continue
+    for (const cls of passedClasses.filter(isClassWord).map(kebabToCamel)) {
+      if (!root.classes.includes(cls)) root.classes.push(cls)
+    }
     const styled = root.classes.includes(name)
     if (styled) root.classes = root.classes.filter((c) => c !== name)
     skeletons.push({ name, root, styled })
   }
   return skeletons
+}
+
+/** Импорты файла: локальное имя → спецификатор модуля.
+ *  Конвейер разрешает по ним прозрачные компоненты-тёзки:
+ *  файл-владелец точно знает, откуда взят его ClientTime. */
+export const extractImports = (
+  filePath: string,
+  sourceText: string
+): Map<string, string> => {
+  const sourceFile = ts.createSourceFile(
+    filePath,
+    sourceText,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TSX
+  )
+  const imports = new Map<string, string>()
+  sourceFile.forEachChild((node) => {
+    if (!ts.isImportDeclaration(node) || !node.importClause) return
+    if (!ts.isStringLiteral(node.moduleSpecifier)) return
+    const spec = node.moduleSpecifier.text
+    const clause = node.importClause
+    if (clause.name) imports.set(clause.name.text, spec)
+    if (clause.namedBindings && ts.isNamedImports(clause.namedBindings)) {
+      for (const el of clause.namedBindings.elements) {
+        imports.set(el.name.text, spec)
+      }
+    }
+  })
+  return imports
 }

@@ -5,10 +5,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import type { Collection, EsmStylesConfig } from './types.ts'
+import type { Collection, EsmStylesConfig, FloorConfig } from './types.ts'
 
 export const v2Root = path.resolve(import.meta.dirname, '..')
-export const configFile = path.join(v2Root, 'dream', 'esm-styles.config.ts')
 
 /** import с учётом mtime: правка файла инвалидирует ESM-кэш. */
 export const freshImport = async (
@@ -19,6 +18,7 @@ export const freshImport = async (
 }
 
 export type ResolvedConfig = {
+  configFile: string
   appRoot: string
   stylesDir: string
   tokensDir: string
@@ -26,25 +26,41 @@ export type ResolvedConfig = {
   mainCssFile: string
   envFile: string
   typesImport: string
-  floors: { name: string; include: string }[]
+  floors: FloorConfig[]
+  importFloors?: string[]
   shortcuts: Record<string, string>
   collections: { [name: string]: Collection }
+  renders: Record<string, string>
 }
 
-export const loadConfig = async (): Promise<ResolvedConfig> => {
+export const loadConfig = async (
+  configPath?: string
+): Promise<ResolvedConfig> => {
+  const configFile = path.resolve(
+    configPath ?? path.join(process.cwd(), 'esm-styles.config.ts')
+  )
+  if (!fs.existsSync(configFile)) {
+    throw new Error(
+      `конфиг не найден: ${configFile}\n` +
+        `подсказка: esm-styles <команда> [путь/к/esm-styles.config.ts]`
+    )
+  }
   const raw = (await freshImport(configFile)).default as EsmStylesConfig
   const base = path.resolve(path.dirname(configFile), raw.basePath ?? '.')
   const stylesDir = path.resolve(base, raw.stylesPath ?? './styles')
   return {
+    configFile,
     appRoot: base,
     stylesDir,
     tokensDir: path.resolve(base, raw.tokensPath ?? './tokens'),
     cssDir: path.resolve(base, raw.outputPath ?? './css'),
     mainCssFile: raw.mainCssFile ?? 'styles.css',
     envFile: path.join(stylesDir, 'esm-styles-env.ts'),
-    typesImport: path.relative(stylesDir, path.join(v2Root, 'src', 'types')),
+    typesImport: raw.typesImport ?? 'esm-styles',
     floors: raw.floors ?? [],
+    importFloors: raw.importFloors,
     shortcuts: raw.shortcuts ?? {},
     collections: raw.collections ?? {},
+    renders: raw.renders ?? {},
   }
 }

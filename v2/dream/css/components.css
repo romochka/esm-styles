@@ -177,10 +177,6 @@
     display: none;
   }
 
-  article.Story.compact > footer {
-    display: none;
-  }
-
   @media (max-width: 767px) {
     article.Story.compact {
       gap: 1rem;

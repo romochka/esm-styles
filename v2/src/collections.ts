@@ -46,9 +46,13 @@ const flatten = (values: TokenValues, prefix = ''): Flat => {
   return flat
 }
 
+// var(--…) считаем цветом: токены тем часто ссылаются на глобальные
+// переменные (light-dark(var(a), var(b)) — легальный CSS). Эвристика:
+// var-ссылка на нецветовой токен даст невалидный light-dark — это
+// ответственность автора коллекции с colorScheme.
 const isColor = (v: unknown): boolean =>
   typeof v === 'string' &&
-  /^(#|rgb|hsl|hwb|lab|lch|oklab|oklch|color\()/i.test(v)
+  /^(#|rgb|hsl|hwb|lab|lch|oklab|oklch|color\(|var\(--)/i.test(v)
 
 const kebab = (s: string): string =>
   s.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)

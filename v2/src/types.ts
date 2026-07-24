@@ -29,6 +29,10 @@ export type SpecialKeys<Self> = {
   [k: `@${string}`]: Self | undefined
   [k: `[${string}`]: Self | undefined
   [k: `.${string}`]: Self | undefined
+  /** соседи текущего элемента: их разметка не проверяется —
+   *  внутри свободный узел с проверкой значений (слой 1) */
+  [k: `+${string}`]: Style | undefined
+  [k: `~${string}`]: Style | undefined
 }
 
 /**
@@ -96,6 +100,16 @@ export type Collection = {
   modes: { [mode: string]: Mode }
 }
 
+/** Этаж каскада: декларативная группа пар. include — относительно
+ *  stylesPath; outputPath (относительно basePath) выпускает этаж
+ *  отдельным файлом мимо главного; minify — сжатие esbuild'ом. */
+export type FloorConfig = {
+  name: string
+  include: string
+  outputPath?: string
+  minify?: boolean
+}
+
 export type EsmStylesConfig = {
   /** база всех путей; по умолчанию — папка самого конфига */
   basePath?: string
@@ -106,8 +120,17 @@ export type EsmStylesConfig = {
   /** куда класть CSS; по умолчанию './css' */
   outputPath?: string
   mainCssFile?: string
-  /** пути include относительны stylesPath */
-  floors?: { name: string; include: string }[]
+  floors?: FloorConfig[]
+  /** какие этажи входят в главный CSS; по умолчанию — без outputPath */
+  importFloors?: string[]
+  /** откуда генерируемый esm-styles-env.ts берёт типы;
+   *  по умолчанию 'esm-styles' (пакет) */
+  typesImport?: string
+  /** карта библиотечных компонентов с известным DOM-корнем:
+   *  { Link: 'a' } — «Link рендерит a, прокидывая className и children».
+   *  Декларация контракта библиотеки, а не исключение компилятора:
+   *  такой компонент становится прозрачным-с-тегом в скелетах. */
+  renders?: Record<string, string>
   /** '@шорткат' → at-правило или селектор-предок */
   shortcuts?: Record<string, string>
   collections?: { [name: string]: Collection }

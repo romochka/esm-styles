@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { Project, ProjectComponent } from './pipeline.ts'
 import type { SkeletonNode } from './skeleton.ts'
+import { classKey } from './css-props.ts'
 
 export type EmitOptions = {
   stylesDir: string
@@ -38,7 +39,7 @@ const emitComponent = (c: ProjectComponent): string => {
     const self = pathParts.join('_')
     const entries: string[] = []
 
-    for (const cls of node.classes) entries.push(`${cls}?: ${self}`)
+    for (const cls of node.classes) entries.push(`${classKey(cls)}?: ${self}`)
     for (const usage of node.components)
       entries.push(`${usage.name}?: Boundary`)
     for (const child of node.children) {

@@ -71,6 +71,23 @@ export const commaValues = {
   },
 } satisfies StyleOf<Markup.Gallery>
 
+// Соседи ('+ x' / '~ x'): разметка соседа не проверяется…
+export const siblings = {
+  article: {
+    footer: { '+ p': { marginTop: 0 } },
+  },
+} satisfies StyleOf<Markup.Story>
+
+// …но значения — проверяются (слой 1).
+export const siblingValues = {
+  article: {
+    '~ aside': {
+      // @ts-expect-error boolean не бывает CSS-значением и у соседа
+      display: true,
+    },
+  },
+} satisfies StyleOf<Markup.Story>
+
 // @keyframes на корне экспорта: кадры типизированы как CssProperties.
 export const keyframesOk = {
   article: { opacity: 1 },
