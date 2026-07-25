@@ -19,6 +19,7 @@ const node = (
   children: [],
   components: [],
   free: false,
+  openClasses: false,
   slot: false,
   ...extra,
 })
@@ -44,9 +45,9 @@ const skeleton = node('article', {
   ],
 })
 
-test('корень: tag.Name; вложенность — точные цепочки прямых потомков', () => {
+test('экспорт — сам корень: tag.Name, вложенность — цепочки прямых потомков', () => {
   const css = compile(
-    { article: { display: 'flex', header: { h1: { fontSize: '2rem' } } } },
+    { display: 'flex', header: { h1: { fontSize: '2rem' } } },
     skeleton
   )
   assert.match(css, /article\.X \{\n  display: flex;\n\}/)
@@ -54,23 +55,32 @@ test('корень: tag.Name; вложенность — точные цепоч
 })
 
 test('сокращённый путь разворачивается; неоднозначный — все совпадения', () => {
-  const css = compile(
-    { article: { img: { width: '1px' }, p: { margin: 0 } } },
-    skeleton
-  )
+  const css = compile({ img: { width: '1px' }, p: { margin: 0 } }, skeleton)
   assert.match(css, /article\.X > main > img \{/)
   assert.match(css, /article\.X > header > p, article\.X > main > p \{/)
+})
+
+test('ключ вне скелета: тег — потомок, camelCase — класс на текущем', () => {
+  const css = compile(
+    { aside: { width: '25%' }, todayOnly: { color: 'red' } },
+    skeleton
+  )
+  assert.match(css, /article\.X aside \{/)
+  assert.match(css, /article\.X\.today-only \{/)
+})
+
+test('класс вне скелета не меняет элемент: дети находятся дальше', () => {
+  const css = compile({ todayOnly: { header: { margin: 0 } } }, skeleton)
+  assert.match(css, /article\.X\.today-only > header \{/)
 })
 
 test('классы, границы, псевдо, атрибуты', () => {
   const css = compile(
     {
-      article: {
-        compact: { gap: '1rem' },
-        Byline: { marginTop: '1rem' },
-        ':hover': { opacity: 0.5 },
-        '[hidden]': { display: 'none' },
-      },
+      compact: { gap: '1rem' },
+      Byline: { marginTop: '1rem' },
+      ':hover': { opacity: 0.5 },
+      '[hidden]': { display: 'none' },
     },
     skeleton
   )
@@ -81,20 +91,15 @@ test('классы, границы, псевдо, атрибуты', () => {
 })
 
 test('картезиана запятых с разворачиванием каждой части', () => {
-  const css = compile(
-    { article: { 'header, main': { padding: 0 } } },
-    skeleton
-  )
+  const css = compile({ 'header, main': { padding: 0 } }, skeleton)
   assert.match(css, /article\.X > header, article\.X > main \{/)
 })
 
 test('шорткаты: at-правило и селектор-предок', () => {
   const css = compile(
     {
-      article: {
-        '@mobile': { gap: 0 },
-        '@dim': { opacity: 0.8 },
-      },
+      '@mobile': { gap: 0 },
+      '@dim': { opacity: 0.8 },
     },
     skeleton,
     { '@mobile': '@media (max-width: 767px)', '@dim': '.dim-mode' }
@@ -106,10 +111,8 @@ test('шорткаты: at-правило и селектор-предок', () 
 test('соседи: + и ~, свободный режим внутри', () => {
   const css = compile(
     {
-      article: {
-        header: { '+ p': { marginTop: 0 } },
-        '~ aside': { note: { color: 'red' } },
-      },
+      header: { '+ p': { marginTop: 0 } },
+      '~ aside': { note: { color: 'red' } },
     },
     skeleton
   )
@@ -122,7 +125,6 @@ test('@keyframes и @property на корне экспорта', () => {
     {
       '@keyframes appear': { from: { opacity: 0 }, to: { opacity: 1 } },
       '@property --gap': { syntax: '<length>', inherits: true, initialValue: '1rem' },
-      article: {},
     },
     skeleton
   )
@@ -133,12 +135,10 @@ test('@keyframes и @property на корне экспорта', () => {
 test('значения: пустая строка цитируется, числа и вендорные свойства', () => {
   const css = compile(
     {
-      article: {
-        '::before': { content: '' },
-        WebkitUserSelect: 'none',
-        lineHeight: 1.5,
-        '--custom-prop': '3px',
-      },
+      '::before': { content: '' },
+      WebkitUserSelect: 'none',
+      lineHeight: 1.5,
+      '--custom-prop': '3px',
     },
     skeleton
   )
@@ -153,7 +153,7 @@ test('зона контента: потомковые селекторы, тег
     children: [node('section', { classes: ['prose'], free: true })],
   })
   const css = compile(
-    { article: { section: { prose: { h2: { margin: 0 }, callout: { color: 'red' } } } } },
+    { section: { prose: { h2: { margin: 0 }, callout: { color: 'red' } } } },
     free
   )
   assert.match(css, /article\.X > section\.prose h2 \{/)

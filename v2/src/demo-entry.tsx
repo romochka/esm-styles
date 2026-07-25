@@ -11,7 +11,7 @@ export const pages: Record<string, { title: string; html: () => string }> = {
     title: 'Multiverse Daily',
     html: () =>
       renderToStaticMarkup(
-        <Layout>
+        <Layout section="today">
           <HomePage />
         </Layout>
       ),
@@ -20,7 +20,7 @@ export const pages: Record<string, { title: string; html: () => string }> = {
     title: 'A Door Opens in the Fourteenth Universe — Multiverse Daily',
     html: () =>
       renderToStaticMarkup(
-        <Layout>
+        <Layout section="story">
           <StoryPage />
         </Layout>
       ),
@@ -29,7 +29,7 @@ export const pages: Record<string, { title: string; html: () => string }> = {
     title: 'Archive — Multiverse Daily',
     html: () =>
       renderToStaticMarkup(
-        <Layout>
+        <Layout section="archive">
           <ArchivePage />
         </Layout>
       ),

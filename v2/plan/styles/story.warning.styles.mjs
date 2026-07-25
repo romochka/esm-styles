@@ -1,40 +1,44 @@
-// style with warning
+// style with warning — жёлтое
+//
+// Любое утверждение о разметке жёлтое, потому что оно всегда звучит
+// «насколько я её увидел». И цена другая: лишний ключ — это мёртвое
+// правило, а не поломка.
 
 export const Story = {
-  article: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '1rem',
+  display: 'flex',
+  flexDirection: 'column',
+  gap: '1rem',
 
-    header: {
-      h1: {
-        fontSize: '2rem',
-      },
-      p: {
-        fontStyle: 'italic',
-      },
+  header: {
+    h1: {
+      fontSize: '2rem',
     },
-
-    main: {
-      img: {
-        width: '100%',
-        height: 'auto',
-        objectFit: 'cover',
-      },
+    p: {
+      fontStyle: 'italic',
     },
+  },
 
-    aside: {
-      // key highlighted in yellow because component does not return a `article aside` element
-      width: '25%',
+  main: {
+    img: {
+      width: '100%',
+      height: 'auto',
+      objectFit: 'cover',
     },
+  },
 
-    footer: {
-      fontSize: '0.8rem',
+  aside: {
+    // жёлтое: в разметке Story нет aside. Компилятор всё равно выпустит
+    // рабочий селектор — потомковый (article.Story aside), раз точную
+    // цепочку построить не из чего
+    width: '25%',
+  },
 
-      a: {
-        textDecoration: 'none',
-        color: 'blue',
-      },
+  footer: {
+    fontSize: '0.8rem',
+
+    a: {
+      textDecoration: 'none',
+      color: 'blue',
     },
   },
 }

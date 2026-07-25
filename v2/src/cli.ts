@@ -69,6 +69,8 @@ const lint = async (): Promise<void> => {
     }),
   ]
   console.log(formatWarnings(warnings))
+  // ошибки линтера — то, что tsc выразить не мог; сборку они валят
+  if (warnings.some((w) => w.severity === 'error')) process.exitCode = 1
 }
 
 const watchMode = async (): Promise<void> => {

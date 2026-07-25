@@ -129,3 +129,66 @@ test('элементы внутри map/условий попадают в ск�
   assert.deepEqual(li.classes, ['empty'])
   assert.equal(li.children[0].tag, 'a')
 })
+
+test('cl с объектной формой читается целиком — узел остаётся закрытым', () => {
+  const [c] = extract(`
+    const Story = ({ compact, urgent }: any) => (
+      <article className={cl('Story', { compact, urgent })}>
+        <p>x</p>
+      </article>
+    )
+  `)
+  assert.deepEqual(c.root.classes.sort(), ['compact', 'urgent'])
+  assert.equal(c.root.openClasses, false)
+})
+
+test('невыразимое выражение в className открывает узел (и только его)', () => {
+  const [c] = extract(`
+    const Nav = ({ open, section }: any) => (
+      <nav className={cl('Nav', { open }, section)}>
+        <ul className="menu"><li>x</li></ul>
+      </nav>
+    )
+  `)
+  assert.deepEqual(c.root.classes, ['open'])
+  assert.equal(c.root.openClasses, true)
+  // слепота локальна: ребёнок прочитан целиком и остаётся строгим
+  assert.equal(c.root.children[0].openClasses, false)
+  assert.deepEqual(c.root.children[0].classes, ['menu'])
+})
+
+test('условие не считается источником классов', () => {
+  const [c] = extract(`
+    const Card = ({ wide }: any) => (
+      <section className={wide ? 'Card big' : 'Card'}>x</section>
+    )
+  `)
+  assert.deepEqual(c.root.classes, ['big'])
+  assert.equal(c.root.openClasses, false)
+})
+
+test('шаблонная строка: статические куски читаются, узел открывается', () => {
+  const [c] = extract(`
+    const Island = ({ prev, name }: any) => (
+      <div className={cl('Island', 'panel', \`\${prev}-to-\${name}\`)}>x</div>
+    )
+  `)
+  assert.deepEqual(c.root.classes, ['panel'])
+  assert.equal(c.root.openClasses, true)
+})
+
+test('undefined в тернарнике — пустышка, а не слепота', () => {
+  const [c] = extract(`
+    const Nav = ({ wrong }: any) => {
+      const buttonClassName = wrong ? 'wrong' : undefined
+      return (
+        <nav className="Nav">
+          <button className={buttonClassName}>x</button>
+        </nav>
+      )
+    }
+  `)
+  const button = c.root.children[0]
+  assert.deepEqual(button.classes, ['wrong'])
+  assert.equal(button.openClasses, false)
+})

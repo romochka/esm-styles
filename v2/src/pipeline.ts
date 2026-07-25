@@ -29,8 +29,11 @@ const cloneNode = (node: SkeletonNode): SkeletonNode => ({
   components: node.components.map((u) => ({
     name: u.name,
     slot: u.slot ? cloneNode(u.slot) : undefined,
+    classes: u.classes ? [...u.classes] : undefined,
+    open: u.open,
   })),
   free: node.free,
+  openClasses: node.openClasses,
   slot: node.slot,
 })
 
@@ -190,6 +193,7 @@ export const loadProject = (
           children: [],
           components: [],
           free: false,
+          openClasses: usage.open ?? false,
           slot: false,
         }
         if (usage.slot) {

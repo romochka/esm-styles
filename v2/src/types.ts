@@ -21,14 +21,23 @@ export interface Style extends CssProperties {
 
 /**
  * Служебные ключи, допустимые на любом узле скелета:
- * ':hover'/'::before', '@mobile'/'@dark', '[disabled]', '.tag-like-class'.
+ * ':hover'/'::before', '@media (…)', '[disabled]', '.tag-like-class'.
  * Содержимое — тот же узел (внутри ':hover' доступны те же дети и классы).
+ *
+ * At-правила перечислены поимённо, а не общим '@${string}': конфигные
+ * шорткаты ('@mobile') генератор эмитит явными ключами — они автодополняются,
+ * а опечатка в них краснеет. Заодно это освобождает '@keyframes'/'@property'
+ * (перекрывающиеся шаблонные index-сигнатуры TS не разрешает).
  */
 export type SpecialKeys<Self> = {
   [k: `:${string}`]: Self | undefined
-  [k: `@${string}`]: Self | undefined
+  [k: `@media${string}`]: Self | undefined
+  [k: `@supports${string}`]: Self | undefined
+  [k: `@container${string}`]: Self | undefined
   [k: `[${string}`]: Self | undefined
   [k: `.${string}`]: Self | undefined
+  /** CSS-переменная: значение, а не узел (csstype их не знает) */
+  [k: `--${string}`]: CssValue | undefined
   /** соседи текущего элемента: их разметка не проверяется —
    *  внутри свободный узел с проверкой значений (слой 1) */
   [k: `+${string}`]: Style | undefined

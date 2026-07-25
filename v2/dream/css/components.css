@@ -58,8 +58,24 @@
     }
   }
 
+  nav.Nav {
+    --nav-accent: var(--theme-accent);
+  }
+
+  nav.Nav.archive {
+    --nav-accent: var(--theme-ink-mild);
+  }
+
+  nav.Nav.about {
+    --nav-accent: var(--theme-ink-faint);
+  }
+
   nav.Nav > button {
     display: none;
+  }
+
+  nav.Nav > button.wrong {
+    background-color: red;
   }
 
   nav.Nav > ul {
@@ -81,7 +97,7 @@
 
   nav.Nav > ul > li > a.active {
     color: var(--theme-ink-strong);
-    border-bottom: 2px solid var(--theme-accent);
+    border-bottom: 2px solid var(--nav-accent);
   }
 
   @media (max-width: 767px) {

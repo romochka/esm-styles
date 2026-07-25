@@ -1,11 +1,13 @@
-// Сгенерировано esm-styles v2 (v2/src/gen.ts) — руками не редактировать.
-// Перегенерация: npm run gen:v2 (или npm run watch:v2)
+// Сгенерировано esm-styles v2 — руками не редактировать.
+// Перегенерация: esm-styles gen (или watch).
 //
 // 1. Справочники — ambient-глобалы: среда исполнения стилей даёт их сама.
 // 2. Markup — скелеты разметки, извлечённые из .tsx-половинок пар.
 //    Нотация та же, что в стилях: тег — элемент, camelCase — класс,
 //    PascalCase — граница компонента. Скелет — это стиль без свойств.
-//    Сокращённые пути развёрнуты; зоны контента — в свободном режиме.
+//    Экспорт стиля — сам корневой узел: вершины с тегом корня нет.
+//    Узел знает себя и прямых детей; сокращённые пути и незнакомые теги
+//    проходят общим хвостом, разбирает их линтер (жёлтое).
 
 declare const $device: (typeof import('./$device'))['default']
 declare const $theme: (typeof import('./$theme'))['default']
@@ -22,265 +24,256 @@ declare namespace Markup {
   type Keyframes = import('../../src/types').Keyframes
   type PropertyRule = import('../../src/types').PropertyRule
 
-  /** app/archive/page.tsx */
-  interface ArchivePage {
-    main: ArchivePage.main
+  /** Ключ решается значением: примитив — CSS-свойство, объект — класс-тёзка. */
+  type CssOrNode = { [K in keyof Css]?: Css[K] | object }
+  /** Хвост из тегов: сокращённые пути и разметка, которой мы не видели.
+   *  Значение — объект, поэтому `aside: 'x'` остаётся ошибкой. */
+  type AnyTag = Partial<Record<'a' | 'abbr' | 'address' | 'area' | 'article' | 'aside' | 'audio' | 'b' | 'base' | 'bdi' | 'bdo' | 'blockquote' | 'body' | 'br' | 'button' | 'canvas' | 'caption' | 'circle' | 'cite' | 'code' | 'col' | 'colgroup' | 'data' | 'datalist' | 'dd' | 'defs' | 'del' | 'details' | 'dfn' | 'dialog' | 'div' | 'dl' | 'dt' | 'ellipse' | 'em' | 'embed' | 'fieldset' | 'figcaption' | 'figure' | 'footer' | 'form' | 'g' | 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6' | 'head' | 'header' | 'hgroup' | 'hr' | 'html' | 'i' | 'iframe' | 'img' | 'input' | 'ins' | 'kbd' | 'label' | 'legend' | 'li' | 'line' | 'link' | 'main' | 'map' | 'mark' | 'menu' | 'meta' | 'meter' | 'nav' | 'noscript' | 'object' | 'ol' | 'optgroup' | 'option' | 'output' | 'p' | 'path' | 'picture' | 'polygon' | 'polyline' | 'pre' | 'progress' | 'q' | 'rect' | 'rp' | 'rt' | 'ruby' | 's' | 'samp' | 'script' | 'search' | 'section' | 'select' | 'slot' | 'small' | 'source' | 'span' | 'strong' | 'style' | 'sub' | 'summary' | 'sup' | 'svg' | 'table' | 'tbody' | 'td' | 'template' | 'text' | 'textarea' | 'tfoot' | 'th' | 'thead' | 'time' | 'title' | 'tr' | 'track' | 'u' | 'ul' | 'use' | 'var' | 'video' | 'wbr', object>>
+  /** '@шорткаты' из конфига — автодополняются, опечатка краснеет. */
+  type Shortcuts<S> = { '@dark'?: S; '@mobile'?: S }
+  /** Общая часть каждого узла; собственные ключи узел объявляет сам,
+   *  и объявленный член перекрывает одноимённый из общей части. */
+  type Node<S> = CssOrNode & Special<S> & AnyTag & Shortcuts<S>
+
+  /** `<main className="ArchivePage">` — app/archive/page.tsx */
+  interface ArchivePage extends Node<ArchivePage> {
+    [k: `${string},${string}`]: ArchivePage | ArchivePage.h2 | ArchivePage.section | undefined
+    h2?: ArchivePage.h2
+    section?: ArchivePage.section
     [k: `@keyframes ${string}`]: Keyframes
     [k: `@property --${string}`]: PropertyRule
   }
   namespace ArchivePage {
-    interface main extends Css, Special<main> {
-      [k: `${string},${string}`]: main | main_h2 | main_section | main_section_h3 | main_section_ul | main_section_ul_li | main_section_ul_li_a | main_section_ul_li_time | undefined
-      h2?: main_h2
-      section?: main_section
-      h3?: main_section_h3
-      ul?: main_section_ul
-      li?: main_section_ul_li
-      a?: main_section_ul_li_a
-      time?: main_section_ul_li_time
+    interface h2 extends Node<ArchivePage.h2> {
+      [k: `${string},${string}`]: ArchivePage.h2 | undefined
     }
-    interface main_h2 extends Css, Special<main_h2> {
-      [k: `${string},${string}`]: main_h2 | undefined
+    interface section extends Node<ArchivePage.section> {
+      [k: `${string},${string}`]: ArchivePage.section | ArchivePage.section.h3 | ArchivePage.section.ul | undefined
+      h3?: ArchivePage.section.h3
+      ul?: ArchivePage.section.ul
     }
-    interface main_section extends Css, Special<main_section> {
-      [k: `${string},${string}`]: main_section | main_section_h3 | main_section_ul | main_section_ul_li | main_section_ul_li_a | main_section_ul_li_time | undefined
-      h3?: main_section_h3
-      ul?: main_section_ul
-      li?: main_section_ul_li
-      a?: main_section_ul_li_a
-      time?: main_section_ul_li_time
-    }
-    interface main_section_h3 extends Css, Special<main_section_h3> {
-      [k: `${string},${string}`]: main_section_h3 | undefined
-    }
-    interface main_section_ul extends Css, Special<main_section_ul> {
-      [k: `${string},${string}`]: main_section_ul | main_section_ul_li | main_section_ul_li_a | main_section_ul_li_time | undefined
-      li?: main_section_ul_li
-      a?: main_section_ul_li_a
-      time?: main_section_ul_li_time
-    }
-    interface main_section_ul_li extends Css, Special<main_section_ul_li> {
-      [k: `${string},${string}`]: main_section_ul_li | main_section_ul_li_a | main_section_ul_li_time | undefined
-      a?: main_section_ul_li_a
-      time?: main_section_ul_li_time
-    }
-    interface main_section_ul_li_a extends Css, Special<main_section_ul_li_a> {
-      [k: `${string},${string}`]: main_section_ul_li_a | undefined
-    }
-    interface main_section_ul_li_time extends Css, Special<main_section_ul_li_time> {
-      [k: `${string},${string}`]: main_section_ul_li_time | undefined
+    namespace section {
+      interface h3 extends Node<ArchivePage.section.h3> {
+        [k: `${string},${string}`]: ArchivePage.section.h3 | undefined
+      }
+      interface ul extends Node<ArchivePage.section.ul> {
+        [k: `${string},${string}`]: ArchivePage.section.ul | ArchivePage.section.ul.li | undefined
+        li?: ArchivePage.section.ul.li
+      }
+      namespace ul {
+        interface li extends Node<ArchivePage.section.ul.li> {
+          [k: `${string},${string}`]: ArchivePage.section.ul.li | ArchivePage.section.ul.li.a | ArchivePage.section.ul.li.time | undefined
+          a?: ArchivePage.section.ul.li.a
+          time?: ArchivePage.section.ul.li.time
+        }
+        namespace li {
+          interface a extends Node<ArchivePage.section.ul.li.a> {
+            [k: `${string},${string}`]: ArchivePage.section.ul.li.a | undefined
+          }
+          interface time extends Node<ArchivePage.section.ul.li.time> {
+            [k: `${string},${string}`]: ArchivePage.section.ul.li.time | undefined
+          }
+        }
+      }
     }
   }
 
-  /** app/layout.tsx */
-  interface Layout {
-    body: Layout.body
+  /** `<body className="Layout">` — app/layout.tsx */
+  interface Layout extends Node<Layout> {
+    [k: `${string},${string}`]: Layout | Layout.header | Layout.footer | undefined
+    header?: Layout.header
+    footer?: Layout.footer
     [k: `@keyframes ${string}`]: Keyframes
     [k: `@property --${string}`]: PropertyRule
   }
   namespace Layout {
-    interface body extends Css, Special<body> {
-      [k: `${string},${string}`]: body | body_header | body_footer | body_header_a | body_footer_small | undefined
-      header?: body_header
-      footer?: body_footer
-      a?: body_header_a
-      small?: body_footer_small
-    }
-    interface body_header extends Css, Special<body_header> {
-      [k: `${string},${string}`]: body_header | Boundary | body_header_a | undefined
+    interface header extends Node<Layout.header> {
+      [k: `${string},${string}`]: Layout.header | Layout.header.a | undefined
       Nav?: Boundary
-      a?: body_header_a
+      a?: Layout.header.a
     }
-    interface body_header_a extends Css, Special<body_header_a> {
-      [k: `${string},${string}`]: body_header_a | undefined
-      logo?: body_header_a
+    namespace header {
+      interface a extends Node<Layout.header.a> {
+        [k: `${string},${string}`]: Layout.header.a | undefined
+        logo?: Layout.header.a
+      }
     }
-    interface body_footer extends Css, Special<body_footer> {
-      [k: `${string},${string}`]: body_footer | body_footer_small | undefined
-      small?: body_footer_small
+    interface footer extends Node<Layout.footer> {
+      [k: `${string},${string}`]: Layout.footer | Layout.footer.small | undefined
+      small?: Layout.footer.small
     }
-    interface body_footer_small extends Css, Special<body_footer_small> {
-      [k: `${string},${string}`]: body_footer_small | undefined
+    namespace footer {
+      interface small extends Node<Layout.footer.small> {
+        [k: `${string},${string}`]: Layout.footer.small | undefined
+      }
     }
   }
 
-  /** app/page.tsx */
-  interface HomePage {
-    main: HomePage.main
+  /** `<main className="HomePage">` — app/page.tsx */
+  interface HomePage extends Node<HomePage> {
+    [k: `${string},${string}`]: HomePage | HomePage.h2 | HomePage.section | undefined
+    h2?: HomePage.h2
+    section?: HomePage.section
     [k: `@keyframes ${string}`]: Keyframes
     [k: `@property --${string}`]: PropertyRule
   }
   namespace HomePage {
-    interface main extends Css, Special<main> {
-      [k: `${string},${string}`]: main | main_h2 | main_section | undefined
-      h2?: main_h2
-      section?: main_section
+    interface h2 extends Node<HomePage.h2> {
+      [k: `${string},${string}`]: HomePage.h2 | undefined
     }
-    interface main_h2 extends Css, Special<main_h2> {
-      [k: `${string},${string}`]: main_h2 | undefined
-    }
-    interface main_section extends Css, Special<main_section> {
-      [k: `${string},${string}`]: main_section | Boundary | undefined
-      feed?: main_section
+    interface section extends Node<HomePage.section> {
+      [k: `${string},${string}`]: HomePage.section | undefined
+      feed?: HomePage.section
       Story?: Boundary
     }
   }
 
-  /** app/story/[slug]/page.tsx */
-  interface StoryPage {
-    main: StoryPage.main
+  /** `<main className="StoryPage">` — app/story/[slug]/page.tsx */
+  interface StoryPage extends Node<StoryPage> {
+    [k: `${string},${string}`]: StoryPage | StoryPage.section | StoryPage.nav | undefined
+    Story?: Boundary
+    Gallery?: Boundary
+    section?: StoryPage.section
+    nav?: StoryPage.nav
     [k: `@keyframes ${string}`]: Keyframes
     [k: `@property --${string}`]: PropertyRule
   }
   namespace StoryPage {
-    interface main extends Css, Special<main> {
-      [k: `${string},${string}`]: main | Boundary | main_section | main_nav | main_nav_h3 | undefined
+    interface section extends Css, Special<StoryPage.section> {
+      [k: string]: Free | CssValue | StoryPage.section | undefined
+      prose?: StoryPage.section
+    }
+    interface nav extends Node<StoryPage.nav> {
+      [k: `${string},${string}`]: StoryPage.nav | StoryPage.nav.h3 | undefined
+      related?: StoryPage.nav
       Story?: Boundary
-      Gallery?: Boundary
-      section?: main_section
-      nav?: main_nav
-      h3?: main_nav_h3
+      h3?: StoryPage.nav.h3
     }
-    interface main_section extends Css, Special<main_section> {
-      [key: string]: Free | CssValue | main_section | undefined
-      prose?: main_section
-    }
-    interface main_nav extends Css, Special<main_nav> {
-      [k: `${string},${string}`]: main_nav | Boundary | main_nav_h3 | undefined
-      related?: main_nav
-      Story?: Boundary
-      h3?: main_nav_h3
-    }
-    interface main_nav_h3 extends Css, Special<main_nav_h3> {
-      [k: `${string},${string}`]: main_nav_h3 | undefined
+    namespace nav {
+      interface h3 extends Node<StoryPage.nav.h3> {
+        [k: `${string},${string}`]: StoryPage.nav.h3 | undefined
+      }
     }
   }
 
-  /** components/byline.tsx */
-  interface Byline {
-    address: Byline.address
+  /** `<address className="Byline">` — components/byline.tsx */
+  interface Byline extends Node<Byline> {
+    [k: `${string},${string}`]: Byline | Byline.img | Byline.b | Byline.time | undefined
+    img?: Byline.img
+    b?: Byline.b
+    time?: Byline.time
     [k: `@keyframes ${string}`]: Keyframes
     [k: `@property --${string}`]: PropertyRule
   }
   namespace Byline {
-    interface address extends Css, Special<address> {
-      [k: `${string},${string}`]: address | address_img | address_b | address_time | undefined
-      img?: address_img
-      b?: address_b
-      time?: address_time
+    interface img extends Node<Byline.img> {
+      [k: `${string},${string}`]: Byline.img | undefined
     }
-    interface address_img extends Css, Special<address_img> {
-      [k: `${string},${string}`]: address_img | undefined
+    interface b extends Node<Byline.b> {
+      [k: `${string},${string}`]: Byline.b | undefined
     }
-    interface address_b extends Css, Special<address_b> {
-      [k: `${string},${string}`]: address_b | undefined
-    }
-    interface address_time extends Css, Special<address_time> {
-      [k: `${string},${string}`]: address_time | undefined
+    interface time extends Node<Byline.time> {
+      [k: `${string},${string}`]: Byline.time | undefined
     }
   }
 
-  /** components/gallery.tsx */
-  interface Gallery {
-    figure: Gallery.figure
+  /** `<figure className="Gallery">` — components/gallery.tsx */
+  interface Gallery extends Node<Gallery> {
+    [k: `${string},${string}`]: Gallery | Gallery.img | Gallery.figcaption | undefined
+    img?: Gallery.img
+    figcaption?: Gallery.figcaption
     [k: `@keyframes ${string}`]: Keyframes
     [k: `@property --${string}`]: PropertyRule
   }
   namespace Gallery {
-    interface figure extends Css, Special<figure> {
-      [k: `${string},${string}`]: figure | figure_img | figure_figcaption | undefined
-      img?: figure_img
-      figcaption?: figure_figcaption
+    interface img extends Node<Gallery.img> {
+      [k: `${string},${string}`]: Gallery.img | undefined
     }
-    interface figure_img extends Css, Special<figure_img> {
-      [k: `${string},${string}`]: figure_img | undefined
-    }
-    interface figure_figcaption extends Css, Special<figure_figcaption> {
-      [k: `${string},${string}`]: figure_figcaption | undefined
+    interface figcaption extends Node<Gallery.figcaption> {
+      [k: `${string},${string}`]: Gallery.figcaption | undefined
     }
   }
 
-  /** components/nav.tsx */
-  interface Nav {
-    nav: Nav.nav
+  /** `<nav className="Nav">` — components/nav.tsx */
+  interface Nav extends Node<Nav> {
+    [k: `${string},${string}`]: Nav | Nav.button | Nav.ul | undefined
+    open?: Nav
+    button?: Nav.button
+    ul?: Nav.ul
+    [k: string]: unknown
     [k: `@keyframes ${string}`]: Keyframes
     [k: `@property --${string}`]: PropertyRule
   }
   namespace Nav {
-    interface nav extends Css, Special<nav> {
-      [k: `${string},${string}`]: nav | nav_button | nav_ul | nav_ul_li | nav_ul_li_a | undefined
-      open?: nav
-      button?: nav_button
-      ul?: nav_ul
-      li?: nav_ul_li
-      a?: nav_ul_li_a
+    interface button extends Node<Nav.button> {
+      [k: `${string},${string}`]: Nav.button | undefined
+      wrong?: Nav.button
     }
-    interface nav_button extends Css, Special<nav_button> {
-      [k: `${string},${string}`]: nav_button | undefined
+    interface ul extends Node<Nav.ul> {
+      [k: `${string},${string}`]: Nav.ul | Nav.ul.li | undefined
+      li?: Nav.ul.li
     }
-    interface nav_ul extends Css, Special<nav_ul> {
-      [k: `${string},${string}`]: nav_ul | nav_ul_li | nav_ul_li_a | undefined
-      li?: nav_ul_li
-      a?: nav_ul_li_a
-    }
-    interface nav_ul_li extends Css, Special<nav_ul_li> {
-      [k: `${string},${string}`]: nav_ul_li | nav_ul_li_a | undefined
-      a?: nav_ul_li_a
-    }
-    interface nav_ul_li_a extends Css, Special<nav_ul_li_a> {
-      [k: `${string},${string}`]: nav_ul_li_a | undefined
-      active?: nav_ul_li_a
+    namespace ul {
+      interface li extends Node<Nav.ul.li> {
+        [k: `${string},${string}`]: Nav.ul.li | Nav.ul.li.a | undefined
+        a?: Nav.ul.li.a
+      }
+      namespace li {
+        interface a extends Node<Nav.ul.li.a> {
+          [k: `${string},${string}`]: Nav.ul.li.a | undefined
+          active?: Nav.ul.li.a
+        }
+      }
     }
   }
 
-  /** components/story.tsx */
-  interface Story {
-    article: Story.article
+  /** `<article className="Story">` — components/story.tsx */
+  interface Story extends Node<Story> {
+    [k: `${string},${string}`]: Story | Story.header | Story.main | Story.footer | undefined
+    compact?: Story
+    urgent?: Story
+    Byline?: Boundary
+    header?: Story.header
+    main?: Story.main
+    footer?: Story.footer
     [k: `@keyframes ${string}`]: Keyframes
     [k: `@property --${string}`]: PropertyRule
   }
   namespace Story {
-    interface article extends Css, Special<article> {
-      [k: `${string},${string}`]: article | Boundary | article_header | article_main | article_footer | article_header_h1 | article_header_p | article_main_p | article_main_img | article_footer_a | undefined
-      compact?: article
-      urgent?: article
-      Byline?: Boundary
-      header?: article_header
-      main?: article_main
-      footer?: article_footer
-      h1?: article_header_h1
-      p?: article_header_p | article_main_p
-      img?: article_main_img
-      a?: article_footer_a
+    interface header extends Node<Story.header> {
+      [k: `${string},${string}`]: Story.header | Story.header.h1 | Story.header.p | undefined
+      h1?: Story.header.h1
+      p?: Story.header.p
     }
-    interface article_header extends Css, Special<article_header> {
-      [k: `${string},${string}`]: article_header | article_header_h1 | article_header_p | undefined
-      h1?: article_header_h1
-      p?: article_header_p
+    namespace header {
+      interface h1 extends Node<Story.header.h1> {
+        [k: `${string},${string}`]: Story.header.h1 | undefined
+      }
+      interface p extends Node<Story.header.p> {
+        [k: `${string},${string}`]: Story.header.p | undefined
+      }
     }
-    interface article_header_h1 extends Css, Special<article_header_h1> {
-      [k: `${string},${string}`]: article_header_h1 | undefined
+    interface main extends Node<Story.main> {
+      [k: `${string},${string}`]: Story.main | Story.main.img | Story.main.p | undefined
+      img?: Story.main.img
+      p?: Story.main.p
     }
-    interface article_header_p extends Css, Special<article_header_p> {
-      [k: `${string},${string}`]: article_header_p | undefined
+    namespace main {
+      interface img extends Node<Story.main.img> {
+        [k: `${string},${string}`]: Story.main.img | undefined
+      }
+      interface p extends Node<Story.main.p> {
+        [k: `${string},${string}`]: Story.main.p | undefined
+      }
     }
-    interface article_main extends Css, Special<article_main> {
-      [k: `${string},${string}`]: article_main | article_main_img | article_main_p | undefined
-      img?: article_main_img
-      p?: article_main_p
+    interface footer extends Node<Story.footer> {
+      [k: `${string},${string}`]: Story.footer | Story.footer.a | undefined
+      a?: Story.footer.a
     }
-    interface article_main_img extends Css, Special<article_main_img> {
-      [k: `${string},${string}`]: article_main_img | undefined
-    }
-    interface article_main_p extends Css, Special<article_main_p> {
-      [k: `${string},${string}`]: article_main_p | undefined
-    }
-    interface article_footer extends Css, Special<article_footer> {
-      [k: `${string},${string}`]: article_footer | article_footer_a | undefined
-      a?: article_footer_a
-    }
-    interface article_footer_a extends Css, Special<article_footer_a> {
-      [k: `${string},${string}`]: article_footer_a | undefined
+    namespace footer {
+      interface a extends Node<Story.footer.a> {
+        [k: `${string},${string}`]: Story.footer.a | undefined
+      }
     }
   }
 }

@@ -1,11 +1,46 @@
 // v2/src/demo-entry.tsx
 import { renderToStaticMarkup } from "react-dom/server";
 
+// v2/src/cl.ts
+function cl(...args) {
+  const res = classList(args);
+  return res && res.join(" ");
+}
+function classList(args) {
+  const processedClasses = [];
+  for (const arg of args) {
+    if (!arg) continue;
+    if (typeof arg === "object" && !Array.isArray(arg)) {
+      for (const [key, value] of Object.entries(arg)) {
+        if (value === true) {
+          processedClasses.push(key);
+        } else if (value && typeof value !== "boolean") {
+          processedClasses.push(value);
+        }
+      }
+    } else if (Array.isArray(arg)) {
+      const nestedResult = classList(arg);
+      if (nestedResult) {
+        processedClasses.push(...nestedResult);
+      }
+    } else {
+      if (typeof arg === "boolean") {
+        if (arg) processedClasses.push("true");
+      } else {
+        processedClasses.push(arg);
+      }
+    }
+  }
+  return processedClasses.length > 0 ? processedClasses.map(String) : void 0;
+}
+
 // v2/dream/components/nav.tsx
 import { jsx, jsxs } from "react/jsx-runtime";
-var Nav = ({ open }) => {
-  return /* @__PURE__ */ jsxs("nav", { className: open ? "Nav open" : "Nav", children: [
-    /* @__PURE__ */ jsx("button", { "aria-label": "Menu", children: "\u2630" }),
+var Nav = ({ open, section }) => {
+  const somethingWentWrong = true;
+  const buttonClassName = somethingWentWrong ? "wrong" : void 0;
+  return /* @__PURE__ */ jsxs("nav", { className: cl("Nav", { open }, section), children: [
+    /* @__PURE__ */ jsx("button", { "aria-label": "Menu", className: buttonClassName, children: "\u2630" }),
     /* @__PURE__ */ jsxs("ul", { children: [
       /* @__PURE__ */ jsx("li", { children: /* @__PURE__ */ jsx("a", { href: "/", className: "active", children: "Today" }) }),
       /* @__PURE__ */ jsx("li", { children: /* @__PURE__ */ jsx("a", { href: "/archive", children: "Archive" }) }),
@@ -17,11 +52,14 @@ var nav_default = Nav;
 
 // v2/dream/app/layout.tsx
 import { jsx as jsx2, jsxs as jsxs2 } from "react/jsx-runtime";
-var Layout = ({ children }) => {
+var Layout = ({
+  children,
+  section
+}) => {
   return /* @__PURE__ */ jsxs2("body", { className: "Layout", children: [
     /* @__PURE__ */ jsxs2("header", { children: [
       /* @__PURE__ */ jsx2("a", { href: "/", className: "logo", children: "Multiverse Daily" }),
-      /* @__PURE__ */ jsx2(nav_default, {})
+      /* @__PURE__ */ jsx2(nav_default, { section })
     ] }),
     children,
     /* @__PURE__ */ jsx2("footer", { children: /* @__PURE__ */ jsx2("small", { children: "\xA9 2026 Multiverse Daily" }) })
@@ -52,8 +90,7 @@ var Story = ({
   compact,
   urgent
 }) => {
-  const className = ["Story", compact && "compact", urgent && "urgent"].filter(Boolean).join(" ");
-  return /* @__PURE__ */ jsxs4("article", { className, children: [
+  return /* @__PURE__ */ jsxs4("article", { className: cl("Story", { compact, urgent }), children: [
     /* @__PURE__ */ jsxs4("header", { children: [
       /* @__PURE__ */ jsx4("h1", { children: title }),
       /* @__PURE__ */ jsx4("p", { children: subtitle })
@@ -250,19 +287,19 @@ var pages = {
   "index.html": {
     title: "Multiverse Daily",
     html: () => renderToStaticMarkup(
-      /* @__PURE__ */ jsx9(layout_default, { children: /* @__PURE__ */ jsx9(page_default, {}) })
+      /* @__PURE__ */ jsx9(layout_default, { section: "today", children: /* @__PURE__ */ jsx9(page_default, {}) })
     )
   },
   "story.html": {
     title: "A Door Opens in the Fourteenth Universe \u2014 Multiverse Daily",
     html: () => renderToStaticMarkup(
-      /* @__PURE__ */ jsx9(layout_default, { children: /* @__PURE__ */ jsx9(page_default2, {}) })
+      /* @__PURE__ */ jsx9(layout_default, { section: "story", children: /* @__PURE__ */ jsx9(page_default2, {}) })
     )
   },
   "archive.html": {
     title: "Archive \u2014 Multiverse Daily",
     html: () => renderToStaticMarkup(
-      /* @__PURE__ */ jsx9(layout_default, { children: /* @__PURE__ */ jsx9(page_default3, {}) })
+      /* @__PURE__ */ jsx9(layout_default, { section: "archive", children: /* @__PURE__ */ jsx9(page_default3, {}) })
     )
   }
 };

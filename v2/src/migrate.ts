@@ -260,7 +260,9 @@ export const migrateSource = (
     }
   }
 
-  // --- экспорты: обёртка корневым тегом + satisfies ----------------------------
+  // --- экспорты: подпись satisfies -------------------------------------------
+  // Обёртки корневым тегом в v2 нет: экспорт и есть корневой узел, тег корня
+  // компилятор знает из разметки.
 
   sf.forEachChild((statement) => {
     if (!ts.isVariableStatement(statement)) return
@@ -281,11 +283,10 @@ export const migrateSource = (
         continue
       }
       const obj = decl.initializer
-      edits.push({ start: obj.getStart(), end: obj.getStart(), text: `{\n${skeleton.tag}: ` })
       edits.push({
         start: obj.end,
         end: obj.end,
-        text: `,\n} satisfies StyleOf<Markup.${decl.name.text}>`,
+        text: ` satisfies StyleOf<Markup.${decl.name.text}>`,
       })
       walkObject(obj, skeleton)
     }

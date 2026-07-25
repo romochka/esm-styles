@@ -28,7 +28,7 @@ const skeletons = new Map(
 const migrate = (source: string) =>
   migrateSource(source, 'card.styles.mjs', skeletons)
 
-test('основной сценарий: импорты, .var, __x, _x, > x, обёртка', () => {
+test('основной сценарий: импорты, .var, __x, _x, > x, подпись', () => {
   const { output, notes } = migrate(`import $theme from '@/$theme.mjs'
 
 export const Card = {
@@ -45,7 +45,8 @@ export const Card = {
   assert.doesNotMatch(output, /import \$theme/)
   assert.match(output, /\$\{\$theme\.ink\.faint\}/)
   assert.match(output, /color: \$theme\.ink\.strong,/)
-  assert.match(output, /export const Card = \{\nsection: \{/)
+  // экспорт — сам корневой узел: вершины с тегом корня в v2 нет
+  assert.doesNotMatch(output, /section: \{/)
   assert.match(output, /\} satisfies StyleOf<Markup\.Card>/)
   assert.match(output, /header: \{ margin: 0 \}/)
   assert.match(output, /div: \{ '\.body': \{ padding: 0 \} \}/)

@@ -18,6 +18,10 @@
       "types": "./src/index.ts",
       "default": "./src/index.ts"
     },
+    "./cl": {
+      "types": "./src/cl.ts",
+      "default": "./src/cl.ts"
+    },
     "./package.json": "./package.json"
   },
   "dependencies": {

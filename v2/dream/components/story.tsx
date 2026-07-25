@@ -1,3 +1,4 @@
+import { cl } from '../../src/cl.ts'
 import Byline from './byline'
 
 export interface StoryData {
@@ -24,12 +25,8 @@ const Story = ({
   compact,
   urgent,
 }: StoryProps) => {
-  const className = ['Story', compact && 'compact', urgent && 'urgent']
-    .filter(Boolean)
-    .join(' ')
-
   return (
-    <article className={className}>
+    <article className={cl('Story', { compact, urgent })}>
       <header>
         <h1>{title}</h1>
         <p>{subtitle}</p>

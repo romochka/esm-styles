@@ -1,34 +1,31 @@
+// style with errors — красное
+//
+// Красное бывает только там, где компилятор всеведущ по построению:
+// список CSS-свойств и типы значений замкнуты, «не знаю такого»
+// действительно значит «такого нет». Про разметку красным не говорим —
+// см. story.warning.styles.mjs.
+//
+// Прежняя ошибка «неверный корневой тег» исчезла вместе с вершиной:
+// экспорт и есть корень, утверждения о теге нет — нечему быть неверным.
+
 export const Story = {
-  div: {
-    // div highlighted in red because component's root container is not a `div` element
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '1rem',
+  colr: 'green',
+  // ↑ красное: нет такого CSS-свойства (tsc предложит «color»)
 
-    header: {
-      h1: {
-        fontSize: '2rem',
-      },
-      p: {
-        fontStyle: 'italic',
-      },
-    },
+  fontSize: true,
+  // ↑ красное: негодное значение
 
-    main: {
-      img: {
-        width: '100%',
-        height: 'auto',
-        objectFit: 'cover',
-      },
-    },
+  aside: 'red',
+  // ↑ красное: «aside» — тег, его значение обязано быть объектом.
+  //   Примитив против объекта — то, чем ключ-свойство отличается от
+  //   ключа-структуры; тёзки (color: 'green' vs color: {…}) различаются
+  //   этим же правилом
 
-    footer: {
-      fontSize: '0.8rem',
-
-      a: {
-        textDecoration: 'none',
-        color: 'blue',
-      },
-    },
+  urgnet: {
+    color: 'red',
   },
+  // ↑ красное: className этого элемента прочитан целиком
+  //   (`Story ${urgent ? 'urgent' : ''}`), значит это опечатка, а не класс,
+  //   которого компилятор не видит. Там, где className не сводится
+  //   к литералам, такой ключ был бы законен — см. story.open.styles.mjs
 }

@@ -5,12 +5,14 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { Project, ProjectComponent } from './pipeline.ts'
 import type { SkeletonNode } from './skeleton.ts'
-import { classKey } from './css-props.ts'
+import { classKey, htmlTags } from './css-props.ts'
 
 export type EmitOptions = {
   stylesDir: string
   envFile: string
   typesImport: string
+  /** '@шорткаты' из конфига — эмитятся явными ключами (опечатка краснеет) */
+  shortcuts?: Record<string, string>
 }
 
 export type EmitResult = {
@@ -18,87 +20,97 @@ export type EmitResult = {
   refModules: string[]
 }
 
-/** Все элементы-потомки узла: имя тега → множество имён типов узлов. */
-const collectDescendants = (
+/**
+ * Один узел скелета. Описывает только СЕБЯ и прямых детей: свои классы,
+ * границы дочерних компонентов, дочерние элементы, шорткаты. Всё прочее —
+ * общий хвост (AnyTag: любой известный тег, Special: псевдо/атрибуты/медиа).
+ * Перечислять потомков каждому узлу незачем: это давало квадратичный рост,
+ * а сокращённые пути всё равно разбирает линтер.
+ *
+ * Ключ-объект против ключа-примитива различает CssOrNode: `color: 'green'` —
+ * свойство, `color: {…}` — класс-тёзка.
+ */
+const emitNode = (
   node: SkeletonNode,
-  pathParts: string[],
-  map: Map<string, Set<string>>
+  name: string,
+  qualified: string,
+  depth: number,
+  shortcuts: string[],
+  isRoot: boolean,
+  out: string[]
 ): void => {
+  const pad = '  '.repeat(depth)
+  const entries: string[] = []
+
+  for (const cls of node.classes) entries.push(`${classKey(cls)}?: ${qualified}`)
+  for (const usage of node.components) entries.push(`${usage.name}?: Boundary`)
   for (const child of node.children) {
-    const childPath = [...pathParts, child.tag]
-    if (!map.has(child.tag)) map.set(child.tag, new Set())
-    map.get(child.tag)!.add(childPath.join('_'))
-    collectDescendants(child, childPath, map)
+    entries.push(`${child.tag}?: ${qualified}.${child.tag}`)
+  }
+
+  if (node.free) {
+    // зона контента: разметки нет, ключи не проверяются,
+    // но значения свойств — по-прежнему слой 1 (Free = Style)
+    const members = new Set<string>([qualified])
+    for (const child of node.children) members.add(`${qualified}.${child.tag}`)
+    entries.unshift(
+      `[k: string]: Free | CssValue | ${[...members].join(' | ')} | undefined`
+    )
+  } else {
+    // картезиана запятых: части могут указывать на разные узлы, поэтому
+    // значение проверяется против узкого union (сам узел + прямые дети) —
+    // этого хватает, чтобы ловить негодные значения; состав частей (опечатки,
+    // несуществующие элементы) разбирает линтер
+    const commaTargets = [
+      qualified,
+      ...node.children.map((child) => `${qualified}.${child.tag}`),
+    ]
+    entries.unshift(
+      '[k: `${string},${string}`]: ' + `${commaTargets.join(' | ')} | undefined`
+    )
+    // классы элемента неизвестны (className не сводится к литералам):
+    // принимаем любой ключ. Дети объявлены выше и остаются строгими —
+    // index-сигнатура интерфейса не размывает объявленных членов.
+    if (node.openClasses) entries.push('[k: string]: unknown')
+  }
+
+  if (isRoot) {
+    entries.push('[k: `@keyframes ${string}`]: Keyframes')
+    entries.push('[k: `@property --${string}`]: PropertyRule')
+  }
+
+  // интерфейсы, не type aliases: самоссылки (классы, Special<Self>)
+  // для интерфейсов законны, а не TS2456
+  const base = node.free ? `Css, Special<${qualified}>` : `Node<${qualified}>`
+  out.push(
+    `${pad}interface ${name} extends ${base} {`,
+    ...entries.map((e) => `${pad}  ${e}`),
+    `${pad}}`
+  )
+
+  if (node.children.length) {
+    out.push(`${pad}namespace ${name} {`)
+    for (const child of node.children) {
+      emitNode(
+        child,
+        child.tag,
+        `${qualified}.${child.tag}`,
+        depth + 1,
+        shortcuts,
+        false,
+        out
+      )
+    }
+    out.push(`${pad}}`)
   }
 }
 
-const emitComponent = (c: ProjectComponent): string => {
-  const aliases: string[] = []
-
-  const walk = (node: SkeletonNode, pathParts: string[]): void => {
-    const self = pathParts.join('_')
-    const entries: string[] = []
-
-    for (const cls of node.classes) entries.push(`${classKey(cls)}?: ${self}`)
-    for (const usage of node.components)
-      entries.push(`${usage.name}?: Boundary`)
-    for (const child of node.children) {
-      entries.push(`${child.tag}?: ${[...pathParts, child.tag].join('_')}`)
-    }
-
-    // сокращённые пути: потомки любой глубины, кроме прямых детей;
-    // неоднозначные (несколько путей) — union, точность добавит линтер
-    const descendants = new Map<string, Set<string>>()
-    collectDescendants(node, pathParts, descendants)
-    for (const [tag, names] of descendants) {
-      if (node.children.some((child) => child.tag === tag)) continue
-      entries.push(`${tag}?: ${[...names].sort().join(' | ')}`)
-    }
-
-    const memberTypes = new Set<string>([self])
-    for (const entry of entries) {
-      const type = entry.slice(entry.indexOf(': ') + 2)
-      for (const part of type.split(' | ')) memberTypes.add(part)
-    }
-
-    if (node.free) {
-      // зона контента: ключи-селекторы не проверяются (разметки нет),
-      // но значения свойств внутри — по-прежнему слой 1 (Free = Style)
-      entries.unshift(
-        `[key: string]: Free | CssValue | ${[...memberTypes].join(' | ')} | undefined`
-      )
-    } else {
-      // картезиана запятых: ключ с запятой законен, значения проверяются
-      // против union допустимых узлов; состав частей проверяет линтер
-      entries.unshift(
-        '[k: `${string},${string}`]: ' +
-          `${[...memberTypes].join(' | ')} | undefined`
-      )
-    }
-
-    // интерфейсы, не type aliases: самоссылки (классы, Special<Self>)
-    // для интерфейсов законны, а не TS2456
-    const body = entries.length
-      ? ` {\n${entries.map((e) => `      ${e}`).join('\n')}\n    }`
-      : ' {}'
-    aliases.push(`    interface ${self} extends Css, Special<${self}>${body}`)
-
-    for (const child of node.children) walk(child, [...pathParts, child.tag])
-  }
-
-  walk(c.root, [c.root.tag])
-
-  return [
-    `  /** ${c.source} */`,
-    `  interface ${c.name} {`,
-    `    ${c.root.tag}: ${c.name}.${c.root.tag}`,
-    '    [k: `@keyframes ${string}`]: Keyframes',
-    '    [k: `@property --${string}`]: PropertyRule',
-    `  }`,
-    `  namespace ${c.name} {`,
-    ...aliases,
-    `  }`,
-  ].join('\n')
+const emitComponent = (c: ProjectComponent, shortcuts: string[]): string => {
+  const out: string[] = [
+    `  /** \`<${c.root.tag} className="${c.name}">\` — ${c.source} */`,
+  ]
+  emitNode(c.root, c.name, c.name, 1, shortcuts, true, out)
+  return out.join('\n')
 }
 
 export const emitEnv = (project: Project, opts: EmitOptions): EmitResult => {
@@ -113,14 +125,17 @@ export const emitEnv = (project: Project, opts: EmitOptions): EmitResult => {
   )
 
   const t = opts.typesImport
-  const env = `// Сгенерировано esm-styles v2 (v2/src/gen.ts) — руками не редактировать.
-// Перегенерация: npm run gen:v2 (или npm run watch:v2)
+  const shortcuts = Object.keys(opts.shortcuts ?? {}).sort()
+  const env = `// Сгенерировано esm-styles v2 — руками не редактировать.
+// Перегенерация: esm-styles gen (или watch).
 //
 // 1. Справочники — ambient-глобалы: среда исполнения стилей даёт их сама.
 // 2. Markup — скелеты разметки, извлечённые из .tsx-половинок пар.
 //    Нотация та же, что в стилях: тег — элемент, camelCase — класс,
 //    PascalCase — граница компонента. Скелет — это стиль без свойств.
-//    Сокращённые пути развёрнуты; зоны контента — в свободном режиме.
+//    Экспорт стиля — сам корневой узел: вершины с тегом корня нет.
+//    Узел знает себя и прямых детей; сокращённые пути и незнакомые теги
+//    проходят общим хвостом, разбирает их линтер (жёлтое).
 
 ${refLines.join('\n')}
 
@@ -136,7 +151,20 @@ declare namespace Markup {
   type Keyframes = import('${t}').Keyframes
   type PropertyRule = import('${t}').PropertyRule
 
-${project.styled.map(emitComponent).join('\n\n')}
+  /** Ключ решается значением: примитив — CSS-свойство, объект — класс-тёзка. */
+  type CssOrNode = { [K in keyof Css]?: Css[K] | object }
+  /** Хвост из тегов: сокращённые пути и разметка, которой мы не видели.
+   *  Значение — объект, поэтому \`aside: 'x'\` остаётся ошибкой. */
+  type AnyTag = Partial<Record<${[...htmlTags].sort().map((t2) => `'${t2}'`).join(' | ')}, object>>
+  /** '@шорткаты' из конфига — автодополняются, опечатка краснеет. */
+  type Shortcuts<S> = { ${
+    shortcuts.map((s) => `'${s}'?: S`).join('; ') || '[k: never]: S'
+  } }
+  /** Общая часть каждого узла; собственные ключи узел объявляет сам,
+   *  и объявленный член перекрывает одноимённый из общей части. */
+  type Node<S> = CssOrNode & Special<S> & AnyTag & Shortcuts<S>
+
+${project.styled.map((c) => emitComponent(c, shortcuts)).join('\n\n')}
 }
 `
 

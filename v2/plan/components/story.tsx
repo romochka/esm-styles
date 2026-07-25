@@ -4,11 +4,19 @@ interface StoryProps {
   snippet: string
   image: string
   link: string
+  urgent?: boolean
 }
 
-const Story = ({ title, subtitle, snippet, image, link }: StoryProps) => {
+const Story = ({
+  title,
+  subtitle,
+  snippet,
+  image,
+  link,
+  urgent,
+}: StoryProps) => {
   return (
-    <article className="Story">
+    <article className={`Story ${urgent ? 'urgent' : ''}`}>
       <header>
         <h1>{title}</h1>
         <p>{subtitle}</p>

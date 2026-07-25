@@ -11,6 +11,8 @@ export type ComponentUsage = {
   name: string
   slot?: SkeletonNode
   classes?: string[]
+  /** className места использования не сводится к литералам */
+  open?: boolean
 }
 
 export type SkeletonNode = {
@@ -21,6 +23,10 @@ export type SkeletonNode = {
   /** зона контента (dangerouslySetInnerHTML / data-content):
    *  внутренняя разметка неизвестна, ключи не проверяются по скелету */
   free: boolean
+  /** className содержит выражение, не сводимое к литералам (cl('Island', route)):
+   *  список классов ЭТОГО элемента неизвестен — узел открыт по классам.
+   *  Дети остаются строгими: слепота локальна. */
+  openClasses: boolean
   /** элемент, в который рендерятся {children} владельца */
   slot: boolean
 }
@@ -42,59 +48,157 @@ const isClassWord = (c: string): boolean => /^[A-Za-z][A-Za-z0-9-]*$/.test(c)
 
 const words = (text: string): string[] => text.split(/\s+/).filter(Boolean)
 
-/** Собирает все строковые литералы из значения className
- *  (строка, тернарник, шаблон, массив с filter/join — что угодно). */
-const collectClassWords = (init: ts.Node, out: string[]): void => {
-  if (ts.isStringLiteral(init) || ts.isNoSubstitutionTemplateLiteral(init)) {
-    out.push(...words(init.text))
-    return
-  }
-  // объектная форма cl/clsx: { active: cond } — имена свойств и есть классы
-  if (ts.isObjectLiteralExpression(init)) {
-    for (const p of init.properties) {
-      if (!ts.isPropertyAssignment(p) && !ts.isShorthandPropertyAssignment(p))
-        continue
-      if (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) {
-        out.push(...words(p.name.text))
-      }
-    }
-    return
-  }
-  if (ts.isTemplateExpression(init)) {
-    out.push(...words(init.head.text))
-    for (const span of init.templateSpans) {
-      collectClassWords(span.expression, out)
-      out.push(...words(span.literal.text))
-    }
-    return
-  }
-  init.forEachChild((child) => collectClassWords(child, out))
-}
+/** Результат разбора className: что прочлось и всё ли прочлось. */
+export type ClassRead = { words: string[]; open: boolean }
 
-/** className={className} — идём по ссылке к объявлению переменной в файле
- *  (классы часто собирают в const перед return). Один уровень косвенности. */
-const resolveClassNameSource = (initializer: ts.Node): ts.Node => {
-  if (!ts.isJsxExpression(initializer) || !initializer.expression)
-    return initializer
-  const expr = initializer.expression
-  if (!ts.isIdentifier(expr)) return initializer
-
-  let resolved: ts.Node | undefined
+/** Инициализатор переменной с таким именем в файле (классы часто собирают
+ *  в const перед return). */
+const constInitializer = (
+  sf: ts.SourceFile,
+  name: string
+): ts.Expression | undefined => {
+  let found: ts.Expression | undefined
   const search = (node: ts.Node): void => {
-    if (resolved) return
+    if (found) return
     if (
       ts.isVariableDeclaration(node) &&
       ts.isIdentifier(node.name) &&
-      node.name.text === expr.text &&
+      node.name.text === name &&
       node.initializer
     ) {
-      resolved = node.initializer
+      found = node.initializer
       return
     }
     node.forEachChild(search)
   }
-  search(expr.getSourceFile())
-  return resolved ?? initializer
+  search(sf)
+  return found
+}
+
+/**
+ * Структурный разбор className: собирает классы-литералы и честно отмечает
+ * `open` — в выражении есть то, что статически не развернуть (переменная,
+ * доступ к свойству, вычисляемый ключ). Разбор обязан быть точным в обе
+ * стороны: лишний `open` съедает строгость целого узла, пропущенный — даёт
+ * красное на законном коде. Поэтому условия (`cond ? … : …`, `cond && …`)
+ * не читаются как источники классов, а имена методов-цепочек — пропускаются.
+ */
+const readClassExpr = (
+  node: ts.Node,
+  out: ClassRead,
+  seen: Set<string>
+): void => {
+  if (ts.isJsxExpression(node)) {
+    if (node.expression) readClassExpr(node.expression, out, seen)
+    return
+  }
+  if (
+    ts.isParenthesizedExpression(node) ||
+    ts.isAsExpression(node) ||
+    ts.isSatisfiesExpression(node) ||
+    ts.isNonNullExpression(node) ||
+    ts.isSpreadElement(node)
+  ) {
+    readClassExpr(node.expression, out, seen)
+    return
+  }
+  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
+    out.words.push(...words(node.text))
+    return
+  }
+  if (ts.isTemplateExpression(node)) {
+    out.words.push(...words(node.head.text))
+    for (const span of node.templateSpans) {
+      readClassExpr(span.expression, out, seen)
+      out.words.push(...words(span.literal.text))
+    }
+    return
+  }
+  // объектная форма cl/clsx: { active: cond } — имена свойств и есть классы
+  if (ts.isObjectLiteralExpression(node)) {
+    for (const p of node.properties) {
+      if (
+        (ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p)) &&
+        (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name))
+      ) {
+        out.words.push(...words(p.name.text))
+        continue
+      }
+      out.open = true // вычисляемый ключ, spread, метод
+    }
+    return
+  }
+  if (ts.isArrayLiteralExpression(node)) {
+    for (const el of node.elements) readClassExpr(el, out, seen)
+    return
+  }
+  if (ts.isConditionalExpression(node)) {
+    readClassExpr(node.whenTrue, out, seen)
+    readClassExpr(node.whenFalse, out, seen)
+    return
+  }
+  if (ts.isBinaryExpression(node)) {
+    const kind = node.operatorToken.kind
+    if (kind === ts.SyntaxKind.AmpersandAmpersandToken) {
+      readClassExpr(node.right, out, seen) // слева условие
+      return
+    }
+    if (
+      kind === ts.SyntaxKind.BarBarToken ||
+      kind === ts.SyntaxKind.QuestionQuestionToken ||
+      kind === ts.SyntaxKind.PlusToken
+    ) {
+      readClassExpr(node.left, out, seen)
+      readClassExpr(node.right, out, seen)
+      return
+    }
+    out.open = true
+    return
+  }
+  if (ts.isCallExpression(node)) {
+    // cl(…) / clsx(…) — классы в аргументах;
+    // цепочка методов (['a', b].filter(Boolean).join(' ')) — в получателе
+    if (ts.isPropertyAccessExpression(node.expression)) {
+      readClassExpr(node.expression.expression, out, seen)
+      if (node.expression.name.text === 'concat') {
+        for (const arg of node.arguments) readClassExpr(arg, out, seen)
+      }
+      return
+    }
+    for (const arg of node.arguments) readClassExpr(arg, out, seen)
+    return
+  }
+  if (ts.isIdentifier(node)) {
+    // `undefined` — не переменная, а пустышка: классов не даёт и слепотой
+    // не является (иначе `cond ? 'wrong' : undefined` открывал бы узел зря)
+    if (node.text === 'undefined') return
+    const sf = node.getSourceFile()
+    const key = `${sf.fileName}::${node.text}`
+    if (seen.has(key)) return
+    seen.add(key)
+    const init = constInitializer(sf, node.text)
+    if (init) readClassExpr(init, out, seen)
+    else out.open = true // проп, импорт, что угодно извне — не видим
+    return
+  }
+  // литералы-пустышки (true/false/null/0): ни классов, ни слепоты
+  if (
+    node.kind === ts.SyntaxKind.TrueKeyword ||
+    node.kind === ts.SyntaxKind.FalseKeyword ||
+    node.kind === ts.SyntaxKind.NullKeyword ||
+    ts.isNumericLiteral(node)
+  ) {
+    return
+  }
+  out.open = true
+}
+
+/** Классы из значения атрибута className (и признак слепоты). */
+const readClasses = (initializer: ts.Node): ClassRead => {
+  const out: ClassRead = { words: [], open: false }
+  readClassExpr(initializer, out, new Set())
+  out.words = [...new Set(out.words)].filter(isClassWord).map(kebabToCamel)
+  return out
 }
 
 /** Находит JSX-элементы верхнего уровня внутри произвольного выражения
@@ -122,6 +226,7 @@ export const mergeNode = (target: SkeletonNode, source: SkeletonNode): void => {
     }
   }
   target.free = target.free || source.free
+  target.openClasses = target.openClasses || source.openClasses
   target.slot = target.slot || source.slot
   for (const child of source.children) {
     const existing = target.children.find((c) => c.tag === child.tag)
@@ -136,6 +241,7 @@ const emptyNode = (tag: string): SkeletonNode => ({
   children: [],
   components: [],
   free: false,
+  openClasses: false,
   slot: false,
 })
 
@@ -155,22 +261,23 @@ const attachElement = (
         slot = content
     }
     // className места использования — для карты renders
-    const raw: string[] = []
+    let read: ClassRead = { words: [], open: false }
     for (const attr of opening.attributes.properties) {
       if (
         ts.isJsxAttribute(attr) &&
         attr.name.getText() === 'className' &&
         attr.initializer
       ) {
-        collectClassWords(resolveClassNameSource(attr.initializer), raw)
+        read = readClasses(attr.initializer)
       }
     }
-    const classes = [...new Set(raw)].filter(isClassWord).map(kebabToCamel)
+    const classes = read.words
 
     const existing = parent.components.find((u) => u.name === tag)
     if (!existing) {
-      parent.components.push({ name: tag, slot, classes })
+      parent.components.push({ name: tag, slot, classes, open: read.open })
     } else {
+      existing.open = existing.open || read.open
       if (slot) {
         if (existing.slot) mergeNode(existing.slot, slot)
         else existing.slot = slot
@@ -229,9 +336,9 @@ const buildNode = (
     if (!ts.isJsxAttribute(attr)) continue
     const attrName = attr.name.getText()
     if (attrName === 'className' && attr.initializer) {
-      const raw: string[] = []
-      collectClassWords(resolveClassNameSource(attr.initializer), raw)
-      node.classes.push(...raw)
+      const read = readClasses(attr.initializer)
+      node.classes.push(...read.words)
+      node.openClasses = node.openClasses || read.open
     }
     // зона контента: внутренняя разметка принципиально неизвестна
     if (attrName === 'dangerouslySetInnerHTML' || attrName === 'data-content')
@@ -333,7 +440,7 @@ export const extractComponents = (
     // пока у PascalCase-корня ровно один элемент-ребёнок; className,
     // переданный обёртке, достаётся настоящему корню (кейс <Resizer
     // className="Island">)
-    const passedClasses: string[] = []
+    const passed: ClassRead = { words: [], open: false }
     while (jsx && !ts.isJsxFragment(jsx)) {
       const opening = ts.isJsxElement(jsx) ? jsx.openingElement : jsx
       if (!/^[A-Z]/.test(opening.tagName.getText())) break
@@ -343,7 +450,9 @@ export const extractComponents = (
           attr.name.getText() === 'className' &&
           attr.initializer
         ) {
-          collectClassWords(resolveClassNameSource(attr.initializer), passedClasses)
+          const read = readClasses(attr.initializer)
+          passed.words.push(...read.words)
+          passed.open = passed.open || read.open
         }
       }
       if (!ts.isJsxElement(jsx)) { jsx = undefined; break }
@@ -366,9 +475,10 @@ export const extractComponents = (
 
     const root = buildNode(jsx)
     if (!root) continue
-    for (const cls of passedClasses.filter(isClassWord).map(kebabToCamel)) {
+    for (const cls of passed.words) {
       if (!root.classes.includes(cls)) root.classes.push(cls)
     }
+    root.openClasses = root.openClasses || passed.open
     const styled = root.classes.includes(name)
     if (styled) root.classes = root.classes.filter((c) => c !== name)
     skeletons.push({ name, root, styled })

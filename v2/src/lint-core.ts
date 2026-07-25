@@ -1,25 +1,38 @@
 // esm-styles v2 — продукт «жёлтая диагностика»: зрячий линтер.
 // Чистая функция от снапшота проекта; зовут CLI (lint.ts) и watcher (watch.ts).
-// Сверяет .styles.ts со скелетами разметки и предупреждает о том,
-// чего типы выразить не могут:
+// Сверяет .styles.ts со скелетами разметки и говорит то, чего типы сказать
+// не могут — потому что утверждения о разметке всегда звучат «насколько
+// я её увидел», а такое место красным быть не должно:
+//   - ключ-тег, которого в разметке нет (типы его пропускают);
+//   - неоднозначный сокращённый путь;
 //   - элемент или класс разметки, для которого нет стиля (покрытие);
-//   - неоднозначный сокращённый путь (union в типах проходит — уточни);
+//   - класс-тёзка CSS-свойства или тега (канон — квотированная форма);
 //   - граница-компонент без единого стиля вообще;
 //   - несовпадение имени экспорта с именем компонента.
-// Красное — не его дело: это работа tsc (npm run check:v2).
+//
+// Одно исключение: на узлах, где разметка нам неизвестна (зона контента или
+// нечитаемый className), tsc не ловит опечатку в ИМЕНИ CSS-свойства — там
+// это держим мы, и держим красным: список свойств замкнут, сомнений нет.
 
 import fs from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
 import type { Project } from './pipeline.ts'
 import type { SkeletonNode } from './skeleton.ts'
+import { cssPropertyNames, htmlTags } from './css-props.ts'
 
 export type Warning = {
   file: string
   line: number
   col: number
   message: string
+  /** по умолчанию предупреждение; error — то, что должно валить сборку */
+  severity?: 'warning' | 'error'
 }
+
+/** Имя, законное как CSS-свойство: csstype, вендорный префикс, переменная. */
+const isCssPropertyName = (key: string): boolean =>
+  key.startsWith('--') || /^[A-Z]/.test(key) || cssPropertyNames.has(key)
 
 export type LintOptions = {
   appRoot: string
@@ -50,16 +63,27 @@ export const lintProject = (
   const skeletons = new Map(project.styled.map((c) => [c.name, c]))
   const warnings: Warning[] = []
 
-  const warn = (file: string, node: ts.Node | undefined, message: string) => {
+  const warn = (
+    file: string,
+    node: ts.Node | undefined,
+    message: string,
+    severity: 'warning' | 'error' = 'warning'
+  ) => {
     if (!node) {
-      warnings.push({ file, line: 1, col: 1, message })
+      warnings.push({ file, line: 1, col: 1, message, severity })
       return
     }
     const sf = node.getSourceFile()
     const { line, character } = sf.getLineAndCharacterOfPosition(
       node.getStart()
     )
-    warnings.push({ file, line: line + 1, col: character + 1, message })
+    warnings.push({
+      file,
+      line: line + 1,
+      col: character + 1,
+      message,
+      severity,
+    })
   }
 
   type Coverage = {
@@ -212,7 +236,28 @@ export const lintProject = (
           ? prop.name.text
           : prop.name.getText()
         const lit = literalOf(prop.initializer)
-        if (!lit) continue // скалярное свойство
+        if (!lit) {
+          // скалярное значение — это CSS-свойство. Там, где разметка нам
+          // неизвестна, типы имён свойств не проверяют: держим сами
+          if ((node.free || node.openClasses) && !isCssPropertyName(key)) {
+            const init = prop.initializer
+            const isPlainValue =
+              ts.isStringLiteral(init) ||
+              ts.isNumericLiteral(init) ||
+              ts.isTemplateExpression(init) ||
+              ts.isNoSubstitutionTemplateLiteral(init)
+            if (isPlainValue) {
+              warn(
+                file,
+                prop.name,
+                `${component}: нет CSS-свойства «${key}» ` +
+                  `(узел с неизвестной разметкой — tsc здесь молчит)`,
+                'error'
+              )
+            }
+          }
+          continue
+        }
         value = lit
       } else if (ts.isShorthandPropertyAssignment(prop)) {
         key = prop.name.text
@@ -228,6 +273,8 @@ export const lintProject = (
         continue
       }
 
+      // @keyframes/@property — не селекторы, внутрь не ходим
+      if (key.startsWith('@keyframes') || key.startsWith('@property')) continue
       // служебные ключи — тот же узел
       if (/^[:@[]/.test(key)) {
         walkStyle(value, node, nodePath, component, file)
@@ -244,11 +291,25 @@ export const lintProject = (
       // класс текущего узла (в т.ч. на элементе зоны контента)
       if (node.classes.includes(key)) {
         cov.classes.add(`${nodePath.join(' > ')}::${key}`)
+        if (cssPropertyNames.has(key) || htmlTags.has(key)) {
+          warn(
+            file,
+            prop.name,
+            `${component}: «${key}» — класс-тёзка ` +
+              `${htmlTags.has(key) ? 'тега' : 'CSS-свойства'}; ` +
+              `канон — «'.${key}'», иначе читается двусмысленно`
+          )
+        }
         walkStyle(value, node, nodePath, component, file)
         continue
       }
-      // дальше — ключи-селекторы вглубь; в зоне контента разметки нет, молчим
-      if (node.free) continue
+      // дальше — ключи-селекторы вглубь. В зоне контента разметки нет:
+      // про ключи молчим, но идём внутрь — там надо проверять имена свойств
+      // (типы в свободном узле их не знают)
+      if (node.free) {
+        walkStyle(value, node, nodePath, component, file)
+        continue
+      }
       // картезиана запятых: типы пропускают любой комма-ключ по образцу,
       // состав частей — наша забота
       if (key.includes(',')) {
@@ -318,7 +379,23 @@ export const lintProject = (
       for (const match of matches) {
         walkStyle(value, match.node, match.path, component, file)
       }
-      // 0 совпадений — забота tsc, молчим
+      if (!matches.length) {
+        // тег типы пропускают общим хвостом — сказать про него можем только мы;
+        // класс на закрытом узле уже покраснел у tsc, на открытом — законен
+        if (htmlTags.has(key)) {
+          warn(
+            file,
+            prop.name,
+            `${component}: «${key}» не найден в разметке ` +
+              `${nodePath.join(' > ')} — правило скомпилируется ` +
+              `потомковым селектором и, скорее всего, ни с чем не совпадёт`
+          )
+        } else if (node.openClasses) {
+          // класс, которого мы не видим: элемент тот же, поэтому идём внутрь
+          // по тому же узлу — иначе опечатки в свойствах внутри потеряются
+          walkStyle(value, node, nodePath, component, file)
+        }
+      }
     }
   }
 
@@ -366,23 +443,14 @@ export const lintProject = (
         const obj = decl.initializer.expression
         if (!ts.isObjectLiteralExpression(obj)) continue
 
-        // корневой ключ — тег корня
-        for (const prop of obj.properties) {
-          if (!ts.isPropertyAssignment(prop)) continue
-          const key = prop.name.getText()
-          if (
-            key === skeleton.root.tag &&
-            ts.isObjectLiteralExpression(prop.initializer)
-          ) {
-            walkStyle(
-              prop.initializer,
-              skeleton.root,
-              [skeleton.root.tag],
-              componentName,
-              relFromCwd
-            )
-          }
-        }
+        // экспорт — сам корневой узел, отдельной вершины с тегом корня нет
+        walkStyle(
+          obj,
+          skeleton.root,
+          [skeleton.root.tag],
+          componentName,
+          relFromCwd
+        )
 
         // непокрытые элементы и классы
         const cov = coverageOf(componentName)
@@ -428,9 +496,18 @@ export const lintProject = (
 
 export const formatWarnings = (warnings: Warning[]): string => {
   if (!warnings.length) return 'линтер: жёлтого нет'
+  const errors = warnings.filter((w) => w.severity === 'error').length
+  const counts = [
+    errors ? `ошибок — ${errors}` : '',
+    warnings.length - errors ? `предупреждений — ${warnings.length - errors}` : '',
+  ].filter(Boolean)
   return (
     warnings
-      .map((w) => `${w.file}:${w.line}:${w.col} — ${w.message}`)
-      .join('\n') + `\n\nлинтер: предупреждений — ${warnings.length}`
+      .map(
+        (w) =>
+          `${w.file}:${w.line}:${w.col} — ` +
+          `${w.severity === 'error' ? 'ошибка: ' : ''}${w.message}`
+      )
+      .join('\n') + `\n\nлинтер: ${counts.join(', ')}`
   )
 }

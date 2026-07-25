@@ -1,14 +1,20 @@
 import type { ReactNode } from 'react'
 import Nav from '../components/nav'
 
-const Layout = ({ children }: { children: ReactNode }) => {
+const Layout = ({
+  children,
+  section,
+}: {
+  children: ReactNode
+  section?: string
+}) => {
   return (
     <body className="Layout">
       <header>
         <a href="/" className="logo">
           Multiverse Daily
         </a>
-        <Nav />
+        <Nav section={section} />
       </header>
       {children}
       <footer>
