@@ -359,6 +359,7 @@ export const lintProject = (
           const partMatches: Match[] = []
           findDescendants(node, part, nodePath, partMatches)
           if (!partMatches.length) {
+            if (node.unknownTree) continue
             warn(
               file,
               prop.name,
@@ -412,7 +413,7 @@ export const lintProject = (
       if (!matches.length) {
         // тег типы пропускают общим хвостом — сказать про него можем только мы;
         // класс на закрытом узле уже покраснел у tsc, на открытом — законен
-        if (htmlTags.has(key)) {
+        if (htmlTags.has(key) && !node.unknownTree) {
           warn(
             file,
             prop.name,

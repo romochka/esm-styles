@@ -17,6 +17,14 @@ import ts from 'typescript'
 import type { SkeletonNode } from './skeleton.ts'
 import { classKey, htmlTags } from './css-props.ts'
 
+/** Ключ «класс-потомок» для места, где точный путь не построить:
+ *  явный комбинатор, как '> x' и '+ x'. camelCase → kebab, PascalCase
+ *  остаётся как есть (так же, как их пишет компилятор). */
+const descendantKey = (cls: string): string =>
+  `' .${
+    /^[A-Z]/.test(cls) ? cls : cls.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)
+  }'`
+
 export type MigrateResult = {
   output: string
   notes: string[]
@@ -155,12 +163,23 @@ export const migrateSource = (
       if (key === undefined) continue
       const inner = ts.isObjectLiteralExpression(value) ? value : undefined
 
-      // '__x' → вклейка по скелету
+      // '__x' → вклейка по скелету, а если не вышло — явный потомок.
+      // «Не вышло» бывает по-разному, но перевод всегда есть: '__x' значил
+      // «класс x где-то внутри», и это ровно ' .x'. Ронять такое в заметки
+      // нельзя: получится молчащий стиль вместо рабочего.
       if (key.startsWith('__')) {
         const cls = key.slice(2)
-        if (!node) {
-          note(prop, `«${key}»: контекст разметки неизвестен — руками`)
+        const fallback = (reason: string): void => {
+          edits.push({
+            start: prop.name.getStart(),
+            end: prop.name.end,
+            text: descendantKey(cls),
+          })
+          note(prop, `«${key}» → «${descendantKey(cls)}»: ${reason}`)
           if (inner) walkObject(inner, null)
+        }
+        if (!node) {
+          fallback('разметка этого места неизвестна')
           continue
         }
         const hosts: ClassHost[] = []
@@ -169,19 +188,17 @@ export const migrateSource = (
           taken.add(hosts[0].path[0])
           replaceKeyWithPath(prop, [...hosts[0].path, classKey(cls)])
           if (inner) walkObject(inner, hosts[0].node)
-        } else {
-          note(
-            prop,
-            hosts.length === 0
-              ? `«${key}»: носитель класса не найден в разметке — руками`
-              : hosts.length > 1
-                ? `«${key}»: носителей несколько (${hosts
-                    .map((h) => h.path.join(' > '))
-                    .join('; ')}) — уточни руками`
-                : `«${key}»: ключ «${hosts[0].path[0]}» уже занят в объекте — объедини руками`
-          )
-          if (inner) walkObject(inner, null)
+          continue
         }
+        fallback(
+          hosts.length === 0
+            ? 'носителя класса нет в разметке — проверь, жив ли он'
+            : hosts.length > 1
+              ? `носителей несколько (${hosts
+                  .map((h) => h.path.join(' > '))
+                  .join('; ')}) — уточни путь, если нужен один`
+              : `ключ «${hosts[0].path[0]}» уже занят — уточни путь вручную`
+        )
         continue
       }
 

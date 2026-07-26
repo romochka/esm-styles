@@ -23,6 +23,11 @@ export type SkeletonNode = {
   /** зона контента (dangerouslySetInnerHTML / data-content):
    *  внутренняя разметка неизвестна, ключи не проверяются по скелету */
   free: boolean
+  /** дерево под узлом неизвестно, но грамматика обычная (корень, чей класс
+   *  отдан чужому компоненту). Отличие от free: там ключ описывает потомка,
+   *  здесь — как везде, класс на текущем элементе. Линтеру обе равно значат
+   *  «структурных претензий быть не может». */
+  unknownTree?: boolean
   /** className содержит выражение, не сводимое к литералам (cl('Island', route)):
    *  список классов ЭТОГО элемента неизвестен — узел открыт по классам.
    *  Дети остаются строгими: слепота локальна. */
@@ -592,6 +597,7 @@ export const extractComponents = (
       // и `isNavigating` дал бы `.Island .is-navigating` вместо `.Island.is-navigating`.
       const root = emptyNode('')
       root.openClasses = true
+      root.unknownTree = true
       skeletons.push({ name, root, styled: true, rootTagKnown: false })
       continue
     }

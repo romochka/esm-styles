@@ -34,6 +34,7 @@ const cloneNode = (node: SkeletonNode): SkeletonNode => ({
   })),
   free: node.free,
   openClasses: node.openClasses,
+  unknownTree: node.unknownTree,
   slot: node.slot,
 })
 

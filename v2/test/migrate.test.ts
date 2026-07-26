@@ -79,7 +79,9 @@ test('дубликаты целей не производятся молча —
 }
 `)
   assert.match(output, /div: \{ em: \{ fontStyle: 'normal' \} \}/)
-  assert.match(output, /__body: \{ padding: 0 \}/) // оставлен как был
+  // точный путь занят — переводим в явного потомка, а не роняем в заметки:
+  // молчащий стиль хуже менее точного
+  assert.match(output, /' \.body': \{ padding: 0 \}/)
   assert.equal(notes.length, 1)
   assert.match(notes[0], /«div» уже занят/)
 })
@@ -95,14 +97,23 @@ test('носитель глубже прямого ребёнка — вклей
   assert.match(output, /em: \{ fontStyle: 'italic' \}/)
 })
 
-test('неразрешимое — в заметки, а не молча', () => {
+test('носителя нет в разметке — явный потомок плюс заметка', () => {
   const { output, notes } = migrate(`export const Card = {
   __ghost: { color: 'red' },
 }
 `)
-  assert.match(output, /__ghost/)
+  assert.doesNotMatch(output, /__ghost/)
+  assert.match(output, /' \.ghost': \{ color: 'red' \}/)
   assert.equal(notes.length, 1)
-  assert.match(notes[0], /носитель класса не найден/)
+  assert.match(notes[0], /носителя класса нет в разметке/)
+})
+
+test('camelCase-класс в явном потомке приводится к kebab', () => {
+  const { output } = migrate(`export const Card = {
+  __foldInner: { color: 'red' },
+}
+`)
+  assert.match(output, /' \.fold-inner':/)
 })
 
 test('экспорт без компонента и фабрика — в заметки', () => {
