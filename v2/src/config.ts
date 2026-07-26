@@ -5,7 +5,12 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import type { Collection, EsmStylesConfig, FloorConfig } from './types.ts'
+import type {
+  Collection,
+  EsmStylesConfig,
+  FloorConfig,
+  TimestampConfig,
+} from './types.ts'
 
 export const v2Root = path.resolve(import.meta.dirname, '..')
 
@@ -28,6 +33,7 @@ export type ResolvedConfig = {
   typesImport: string
   floors: FloorConfig[]
   importFloors?: string[]
+  timestamp?: TimestampConfig
   shortcuts: Record<string, string>
   collections: { [name: string]: Collection }
   renders: Record<string, string>
@@ -59,6 +65,7 @@ export const loadConfig = async (
     typesImport: raw.typesImport ?? 'esm-styles',
     floors: raw.floors ?? [],
     importFloors: raw.importFloors,
+    timestamp: raw.timestamp,
     shortcuts: raw.shortcuts ?? {},
     collections: raw.collections ?? {},
     renders: raw.renders ?? {},

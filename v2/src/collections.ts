@@ -12,6 +12,7 @@ import path from 'node:path'
 import { freshImport } from './config.ts'
 import type { ResolvedConfig } from './config.ts'
 import type { TokenValues } from './types.ts'
+import { writeIfChanged } from './write.ts'
 import type { Warning } from './lint-core.ts'
 
 type Flat = Map<string, string | number> // 'paper.bright' → значение
@@ -163,12 +164,7 @@ export const emitRefs = (
   let changed = false
   for (const col of collections) {
     const file = path.join(stylesDir, `$${col.name}.ts`)
-    const content = refSource(col)
-    const previous = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : ''
-    if (previous !== content) {
-      fs.writeFileSync(file, content)
-      changed = true
-    }
+    if (writeIfChanged(file, refSource(col))) changed = true
   }
   return changed
 }

@@ -130,14 +130,38 @@ export type Collection = {
   modes: { [mode: string]: Mode }
 }
 
+/** Одна точка выпуска этажа. Этажей-выходов может быть несколько:
+ *  один и тот же CSS кладётся, например, минифицированным в public
+ *  (отдаётся по условию) и читаемым в src (импортируется из кода). */
+export type FloorOutput = {
+  /** папка относительно basePath; по умолчанию — общий outputPath конфига */
+  path?: string
+  /** имя файла; по умолчанию `<имя этажа>.css` */
+  fileName?: string
+  minify?: boolean
+}
+
 /** Этаж каскада: декларативная группа пар. include — относительно
- *  stylesPath; outputPath (относительно basePath) выпускает этаж
- *  отдельным файлом мимо главного; minify — сжатие esbuild'ом. */
+ *  stylesPath. Куда попадёт CSS — дело конфига: `outputs` перечисляет
+ *  все точки выпуска, `outputPath`/`minify` — сокращение для одной.
+ *  Как этот CSS потом подключается (conditional link, import в маршруте,
+ *  главный файл) — дело приложения; мы только кладём файлы по местам. */
 export type FloorConfig = {
   name: string
   include: string
+  outputs?: FloorOutput[]
   outputPath?: string
   minify?: boolean
+}
+
+/** Метка версии стилей для cache-busting: модуль с числом, которое меняется
+ *  ТОЛЬКО когда изменился хоть один выпущенный CSS. Приложение подставляет
+ *  её в `?v=` — иначе браузер держит старый файл по тому же адресу. */
+export type TimestampConfig = {
+  /** папка относительно basePath */
+  path: string
+  /** по умолчанию 'styles-version.ts' */
+  fileName?: string
 }
 
 export type EsmStylesConfig = {
@@ -151,6 +175,8 @@ export type EsmStylesConfig = {
   outputPath?: string
   mainCssFile?: string
   floors?: FloorConfig[]
+  /** метка версии стилей для cache-busting (см. TimestampConfig) */
+  timestamp?: TimestampConfig
   /** какие этажи входят в главный CSS; по умолчанию — без outputPath */
   importFloors?: string[]
   /** откуда генерируемый esm-styles-env.ts берёт типы;

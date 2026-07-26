@@ -177,3 +177,23 @@ test('глобальные стили: *, картезиана, теги и кл
   assert.match(css, /h1, h2 \{/)
   assert.match(css, /body \.side-note \{/)
 })
+
+// --- отбор файлов этажа ------------------------------------------------------
+
+import { matchesInclude } from '../src/emit-css.ts'
+
+test('include: префикс без масок, точность с масками', () => {
+  // как было: префикс берёт всё поддерево
+  assert.equal(matchesInclude('island/index.styles.ts', 'island/'), true)
+  assert.equal(matchesInclude('island/desktop/dial.styles.ts', 'island/'), true)
+  // свой уровень против поддерева — этажи умеют быть вложенными
+  assert.equal(matchesInclude('island/index.styles.ts', 'island/*'), true)
+  assert.equal(matchesInclude('island/desktop/dial.styles.ts', 'island/*'), false)
+  assert.equal(
+    matchesInclude('island/desktop/dial.styles.ts', 'island/desktop/**'),
+    true
+  )
+  assert.equal(matchesInclude('layout/home.styles.ts', 'island/**'), false)
+  // пустой include — весь stylesPath (один этаж на проект)
+  assert.equal(matchesInclude('any/where.styles.ts', ''), true)
+})

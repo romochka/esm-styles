@@ -12,8 +12,18 @@ export default {
     { name: 'global', include: 'global.styles.ts' },
     { name: 'layout', include: 'layout.styles.ts' },
     { name: 'components', include: 'components/' },
-    { name: 'pages', include: 'pages/' },
+    // страницы демонстрируют две точки выпуска: читаемая копия рядом
+    // с главным файлом (входит в него) и сжатая в demo/ — её страница
+    // могла бы подключать сама, отдельным <link>
+    {
+      name: 'pages',
+      include: 'pages/',
+      outputs: [{}, { path: './demo/css', minify: true }],
+    },
   ],
+
+  // метка версии для '?v=' — меняется только вместе с CSS
+  timestamp: { path: './demo' },
 
   shortcuts: {
     '@mobile': '@media (max-width: 767px)',

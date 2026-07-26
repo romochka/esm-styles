@@ -6,6 +6,7 @@ import path from 'node:path'
 import type { Project, ProjectComponent } from './pipeline.ts'
 import type { SkeletonNode } from './skeleton.ts'
 import { classKey, htmlTags } from './css-props.ts'
+import { writeIfChanged } from './write.ts'
 
 export type EmitOptions = {
   stylesDir: string
@@ -189,10 +190,6 @@ ${project.styled.map((c) => emitComponent(c, shortcuts)).join('\n\n')}
 }
 `
 
-  const previous = fs.existsSync(opts.envFile)
-    ? fs.readFileSync(opts.envFile, 'utf8')
-    : ''
-  const changed = previous !== env
-  if (changed) fs.writeFileSync(opts.envFile, env)
+  const changed = writeIfChanged(opts.envFile, env)
   return { changed, refModules }
 }

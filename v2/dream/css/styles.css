@@ -1,8 +1,9 @@
-/* Сгенерировано esm-styles v2 — не редактировать */
+/* Сгенерировано esm-styles v2 — не редактировать.
+   Порядок слоёв объявлен для всех этажей: те, что доставляются
+   отдельными файлами, должны получить своё место в каскаде здесь. */
 
 @layer tokens, global, layout, components, pages;
 
-@import url('./tokens.css');
 @import url('./global.css');
 @import url('./layout.css');
 @import url('./components.css');

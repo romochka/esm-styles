@@ -2,6 +2,9 @@
 // коллекции ($-справочники + tokens.css) → скелеты → env → CSS → жёлтое.
 // Используется CLI (разово) и watcher'ом (на каждое изменение).
 
+import fs from 'node:fs'
+import path from 'node:path'
+import { writeIfChanged } from './write.ts'
 import {
   loadCollections,
   emitRefs,
@@ -36,6 +39,25 @@ export const buildOnce = async (
     importFloors: config.importFloors,
     tokensCss: tokensCss(collections),
   })
+  // Метка версии: меняется только вместе с CSS. Приложение подставляет её
+  // в '?v=' — без этого браузер держит старый файл по тому же адресу,
+  // а обновлять метку на каждый прогон значит ломать кэш впустую.
+  let stampChanged = false
+  if (config.timestamp) {
+    const file = path.resolve(
+      config.appRoot,
+      config.timestamp.path,
+      config.timestamp.fileName ?? 'styles-version.ts'
+    )
+    if (css.changed || !fs.existsSync(file)) {
+      stampChanged = writeIfChanged(
+        file,
+        `// Сгенерировано esm-styles v2: версия выпущенного CSS.\n` +
+          `export default ${Date.now()}\n`
+      )
+    }
+  }
+
   const warnings = [
     ...checkCollections(collections),
     ...lintProject(project, {
@@ -47,6 +69,7 @@ export const buildOnce = async (
     `скелетов: ${project.styled.length}, ` +
     `справочники: ${refsChanged ? 'обновлены' : 'без изменений'}, ` +
     `env: ${env.changed ? 'обновлён' : 'без изменений'}, ` +
-    `css: ${css.changed ? 'обновлён' : 'без изменений'}`
+    `css: ${css.changed ? 'обновлён' : 'без изменений'}` +
+    (stampChanged ? ', метка версии обновлена' : '')
   return { summary, warnings }
 }
