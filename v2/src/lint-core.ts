@@ -41,17 +41,27 @@ export type LintOptions = {
   cwd?: string
 }
 
+type Match = {
+  node: SkeletonNode
+  path: string[]
+  /** узлы, через которые сокращение перепрыгнуло */
+  skipped: SkeletonNode[]
+}
+
 /** Потомки узла с данным тегом (любая глубина), с путями. */
 const findDescendants = (
   node: SkeletonNode,
   tag: string,
   prefix: string[],
-  results: { node: SkeletonNode; path: string[] }[]
+  results: Match[],
+  chain: SkeletonNode[] = []
 ): void => {
   for (const child of node.children) {
     const childPath = [...prefix, child.tag]
-    if (child.tag === tag) results.push({ node: child, path: childPath })
-    findDescendants(child, tag, childPath, results)
+    if (child.tag === tag) {
+      results.push({ node: child, path: childPath, skipped: chain })
+    }
+    findDescendants(child, tag, childPath, results, [...chain, child])
   }
 }
 
@@ -329,7 +339,7 @@ export const lintProject = (
             walkStyle(value, partChild, [...nodePath, part], component, file)
             continue
           }
-          const partMatches: { node: SkeletonNode; path: string[] }[] = []
+          const partMatches: Match[] = []
           findDescendants(node, part, nodePath, partMatches)
           if (!partMatches.length) {
             warn(
@@ -351,6 +361,7 @@ export const lintProject = (
             )
           }
           for (const m of partMatches) {
+            for (const skipped of m.skipped) cov.nodes.add(skipped)
             walkStyle(value, m.node, m.path, component, file)
           }
         }
@@ -365,7 +376,7 @@ export const lintProject = (
         continue
       }
       // сокращённый путь
-      const matches: { node: SkeletonNode; path: string[] }[] = []
+      const matches: Match[] = []
       findDescendants(node, key, nodePath, matches)
       if (matches.length > 1) {
         warn(
@@ -377,6 +388,8 @@ export const lintProject = (
         )
       }
       for (const match of matches) {
+        // промежуточные узлы сокращения не забыты, а сознательно пропущены
+        for (const skipped of match.skipped) cov.nodes.add(skipped)
         walkStyle(value, match.node, match.path, component, file)
       }
       if (!matches.length) {
@@ -406,16 +419,52 @@ export const lintProject = (
     .filter((f) => !f.includes('node_modules'))
     .sort()
 
-  for (const rel of styleFiles) {
+  const sources = styleFiles.map((rel) => {
     const abs = path.join(opts.stylesDir, rel)
-    const relFromCwd = path.relative(cwd, abs)
-    const sf = ts.createSourceFile(
-      abs,
-      fs.readFileSync(abs, 'utf8'),
-      ts.ScriptTarget.Latest,
-      true
-    )
+    return {
+      relFromCwd: path.relative(cwd, abs),
+      sf: loadSource(abs)!,
+    }
+  })
 
+  // --- предпроход: классы, которые стилизованы глобально ---------------------
+  // Утилитарный класс на чужой разметке живёт в GlobalStyle ('.Button', '.pill').
+  // Без этого знания покрытие считает такой класс забытым, хотя правило есть.
+
+  const kebabToCamel = (s: string): string =>
+    s.replace(/-([a-z0-9])/g, (_, c: string) => c.toUpperCase())
+
+  const globallyStyled = new Set<string>()
+  const collectGlobalClasses = (obj: ts.ObjectLiteralExpression): void => {
+    for (const prop of obj.properties) {
+      if (!ts.isPropertyAssignment(prop)) continue
+      const key = ts.isStringLiteral(prop.name)
+        ? prop.name.text
+        : prop.name.getText()
+      for (const m of key.matchAll(/\.([A-Za-z][\w-]*)/g)) {
+        globallyStyled.add(kebabToCamel(m[1]))
+      }
+      if (ts.isObjectLiteralExpression(prop.initializer)) {
+        collectGlobalClasses(prop.initializer)
+      }
+    }
+  }
+
+  for (const { sf } of sources) {
+    sf.forEachChild((statement) => {
+      if (!ts.isVariableStatement(statement)) return
+      for (const decl of statement.declarationList.declarations) {
+        if (!decl.initializer || !ts.isSatisfiesExpression(decl.initializer)) {
+          continue
+        }
+        if (decl.initializer.type.getText() !== 'GlobalStyle') continue
+        const obj = decl.initializer.expression
+        if (ts.isObjectLiteralExpression(obj)) collectGlobalClasses(obj)
+      }
+    })
+  }
+
+  for (const { relFromCwd, sf } of sources) {
     sf.forEachChild((statement) => {
       if (!ts.isVariableStatement(statement)) return
       for (const decl of statement.declarationList.declarations) {
@@ -458,6 +507,7 @@ export const lintProject = (
         const inspect = (node: SkeletonNode, nodePath: string[]): void => {
           if (!cov.nodes.has(node)) missing.push(nodePath.join(' > '))
           for (const cls of node.classes) {
+            if (globallyStyled.has(cls)) continue // утилитарный класс
             if (!cov.classes.has(`${nodePath.join(' > ')}::${cls}`)) {
               missing.push(`${nodePath.join(' > ')}.${cls}`)
             }
@@ -469,10 +519,15 @@ export const lintProject = (
         }
         inspect(skeleton.root, [skeleton.root.tag])
         if (missing.length) {
+          // список бывает длинным (крупный компонент, много служебной
+          // разметки) — предупреждение должно оставаться читаемым
+          const shown = missing.slice(0, 8)
+          const rest = missing.length - shown.length
           warn(
             relFromCwd,
             decl.name,
-            `${componentName}: не стилизованы: ${missing.join(', ')}`
+            `${componentName}: не стилизованы: ${shown.join(', ')}` +
+              (rest ? ` и ещё ${rest}` : '')
           )
         }
       }
