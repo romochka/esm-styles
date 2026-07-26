@@ -43,7 +43,13 @@ const emitNode = (
   const entries: string[] = []
 
   for (const cls of node.classes) entries.push(`${classKey(cls)}?: ${qualified}`)
-  for (const usage of node.components) entries.push(`${usage.name}?: Boundary`)
+  for (const usage of node.components) {
+    // имя может оказаться невалидным идентификатором — ключ квотируем
+    const key = /^[A-Za-z_$][\w$]*$/.test(usage.name)
+      ? usage.name
+      : `'${usage.name}'`
+    entries.push(`${key}?: Boundary`)
+  }
   for (const child of node.children) {
     entries.push(`${child.tag}?: ${qualified}.${child.tag}`)
   }
@@ -74,7 +80,13 @@ const emitNode = (
     // классы элемента неизвестны (className не сводится к литералам):
     // принимаем любой ключ. Дети объявлены выше и остаются строгими —
     // index-сигнатура интерфейса не размывает объявленных членов.
-    if (node.openClasses) entries.push('[k: string]: unknown')
+    //
+    // Тип значения не `unknown`: без контекстного типа литералы внутри
+    // расширяются ('none' → string), и такой фрагмент потом никуда не лезет.
+    // `object` нужен, чтобы сигнатура покрывала унаследованные члены.
+    if (node.openClasses) {
+      entries.push('[k: string]: Free | CssValue | object | undefined')
+    }
   }
 
   if (isRoot) {

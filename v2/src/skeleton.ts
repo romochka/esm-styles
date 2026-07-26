@@ -259,6 +259,15 @@ const attachElement = (
 ): void => {
   const opening = ts.isJsxElement(el) ? el.openingElement : el
   const tag = opening.tagName.getText()
+  // <Context.Provider> и прочие теги через точку: файла за таким именем нет,
+  // резолвить нечего, а практически это всегда обёртка, рендерящая детей.
+  // Считать её границей — значит потерять поддерево; вклеиваем на месте.
+  if (tag.includes('.')) {
+    if (ts.isJsxElement(el)) {
+      for (const child of el.children) visitJsxChild(child, parent)
+    }
+    return
+  }
   if (/^[A-Z]/.test(tag)) {
     // JSX-дети места использования — на случай прозрачной обёртки
     let slot: SkeletonNode | undefined

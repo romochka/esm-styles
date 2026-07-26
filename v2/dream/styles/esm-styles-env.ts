@@ -200,7 +200,7 @@ declare namespace Markup {
     open?: Nav
     button?: Nav.button
     ul?: Nav.ul
-    [k: string]: unknown
+    [k: string]: Free | CssValue | object | undefined
     [k: `@keyframes ${string}`]: Keyframes
     [k: `@property --${string}`]: PropertyRule
   }
