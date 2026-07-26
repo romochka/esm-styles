@@ -38,6 +38,9 @@ export type ComponentSkeleton = {
   /** корень несёт одноимённый PascalCase-класс → граница стилей;
    *  иначе компонент прозрачен и вклеивается в скелет владельца */
   styled: boolean
+  /** тег корня известен → селектор `tag.Name`; иначе `.Name`
+   *  (полиморфный корень или класс, отданный чужому компоненту) */
+  rootTagKnown: boolean
 }
 
 const kebabToCamel = (s: string): string =>
@@ -324,13 +327,15 @@ const visitJsxChild = (child: ts.Node, parent: SkeletonNode): void => {
 }
 
 const buildNode = (
-  jsx: ts.JsxElement | ts.JsxSelfClosingElement
+  jsx: ts.JsxElement | ts.JsxSelfClosingElement,
+  /** тег приходит извне (проп `as`) — узел свой, но имя тега неизвестно */
+  dynamicTag = false
 ): SkeletonNode | undefined => {
   const opening = ts.isJsxElement(jsx) ? jsx.openingElement : jsx
   const tag = opening.tagName.getText()
-  if (/^[A-Z]/.test(tag)) return undefined
+  if (/^[A-Z]/.test(tag) && !dynamicTag) return undefined
 
-  const node = emptyNode(tag)
+  const node = emptyNode(dynamicTag ? '' : tag)
 
   for (const attr of opening.attributes.properties) {
     if (!ts.isJsxAttribute(attr)) continue
@@ -369,6 +374,124 @@ type FunctionLike =
   | ts.ArrowFunction
   | ts.FunctionDeclaration
   | ts.FunctionExpression
+
+type JsxEl = ts.JsxElement | ts.JsxSelfClosingElement
+
+/** Места на уровне: элемент — одно место; ветки тернарника или `&&` —
+ *  тоже одно место (одновременно они не существуют), а вот соседи — разные. */
+const slotsOfChildren = (jsx: ts.Node): JsxEl[][] => {
+  const slots: JsxEl[][] = []
+  const children = ts.isJsxElement(jsx)
+    ? jsx.children
+    : ts.isJsxFragment(jsx)
+      ? jsx.children
+      : []
+  for (const child of children) {
+    if (ts.isJsxElement(child) || ts.isJsxSelfClosingElement(child)) {
+      slots.push([child])
+      continue
+    }
+    if (ts.isJsxFragment(child)) {
+      slots.push(...slotsOfChildren(child))
+      continue
+    }
+    if (ts.isJsxExpression(child) && child.expression) {
+      const found: JsxEl[] = []
+      collectJsxIn(child.expression, found)
+      if (found.length) slots.push(found)
+    }
+  }
+  return slots
+}
+
+const carriesClass = (el: JsxEl, name: string): boolean => {
+  const opening = ts.isJsxElement(el) ? el.openingElement : el
+  for (const attr of opening.attributes.properties) {
+    if (
+      ts.isJsxAttribute(attr) &&
+      attr.name.getText() === 'className' &&
+      attr.initializer &&
+      readClasses(attr.initializer).words.includes(name)
+    ) {
+      return true
+    }
+  }
+  return false
+}
+
+const tagNameOf = (el: JsxEl): string =>
+  (ts.isJsxElement(el) ? el.openingElement : el).tagName.getText()
+
+const isComponentEl = (el: JsxEl): boolean => /^[A-Z]/.test(tagNameOf(el))
+
+/**
+ * `<Component>` с тегом из пропа (`as: Component = 'section'`) — это СВОЙ
+ * элемент с неизвестным тегом, а не чужой компонент. Отличаем по тому, что
+ * имя не объявлено в файле и не импортировано: значит, это локальная
+ * привязка — проп или переменная.
+ */
+const isDynamicTag = (el: JsxEl, known: ReadonlySet<string>): boolean =>
+  isComponentEl(el) && !known.has(tagNameOf(el).split('.')[0])
+
+type BoundarySearch =
+  | { kind: 'element'; node: SkeletonNode; tagKnown: boolean }
+  | { kind: 'forwarded' }
+  | { kind: 'none' }
+
+/**
+ * Ищет корень стилей — элемент, несущий класс-имя компонента.
+ *
+ * Обход по уровням сверху вниз; всё, что над найденным элементом (обёртки,
+ * провайдеры, чужие компоненты), значения не имеет: селекторы смотрят только
+ * вниз, поэтому чужая разметка сверху нам не мешает.
+ *
+ * На уровне должен быть ровно ОДИН носитель класса. Два носителя на одном
+ * уровне (`<div><section className="X"/><footer className="X"/></div>`) —
+ * корня нет: какой из них считать началом дерева, знает только автор.
+ * Носитель ниже найденного корня не мешает: он уже внутри дерева.
+ */
+const findBoundary = (
+  rootJsx: ts.JsxElement | ts.JsxSelfClosingElement | ts.JsxFragment,
+  name: string,
+  known: ReadonlySet<string>
+): BoundarySearch => {
+  let level: JsxEl[][] = ts.isJsxFragment(rootJsx)
+    ? slotsOfChildren(rootJsx)
+    : [[rootJsx]]
+
+  while (level.length) {
+    const bearing = level.filter((slot) =>
+      slot.some((el) => carriesClass(el, name))
+    )
+    if (bearing.length > 1) return { kind: 'none' }
+    if (bearing.length === 1) {
+      const alternatives = bearing[0].filter((el) => carriesClass(el, name))
+      const elements = alternatives.filter(
+        (el) => !isComponentEl(el) || isDynamicTag(el, known)
+      )
+      // класс отдан чужому компоненту — он положит его на свой корень
+      if (!elements.length) return { kind: 'forwarded' }
+      const nodes = elements
+        .map((el) => buildNode(el, isDynamicTag(el, known)))
+        .filter((n): n is SkeletonNode => !!n)
+      if (!nodes.length) return { kind: 'forwarded' }
+      // альтернативы одного места сливаются; если теги разные (полиморфный
+      // корень `href ? <a> : <button>`) или тег динамический — тег в селектор
+      // не пойдёт, но дерево под ним мы знаем и проверяем
+      const node = nodes[0]
+      const tagKnown =
+        !!node.tag && nodes.every((n) => n.tag === node.tag)
+      for (const other of nodes.slice(1)) mergeNode(node, other)
+      return { kind: 'element', node, tagKnown }
+    }
+    const next: JsxEl[][] = []
+    for (const slot of level) {
+      for (const el of slot) next.push(...slotsOfChildren(el))
+    }
+    level = next
+  }
+  return { kind: 'none' }
+}
 
 /** const X = memo(fn), memo(forwardRef(fn)) — достаём функцию из HOC. */
 const unwrapHoc = (expr: ts.Expression): FunctionLike | undefined => {
@@ -412,16 +535,34 @@ export const extractComponents = (
   )
 
   const candidates: { name: string; fn: FunctionLike }[] = []
+  // имена, которые в этом файле точно означают компонент: импортированные
+  // и объявленные наверху. Всё остальное PascalCase в JSX — локальная
+  // привязка, то есть тег из пропа
+  const known = new Set<string>()
 
   sourceFile.forEachChild((node) => {
+    if (ts.isImportDeclaration(node) && node.importClause) {
+      const clause = node.importClause
+      if (clause.name) known.add(clause.name.text)
+      const bindings = clause.namedBindings
+      if (bindings && ts.isNamedImports(bindings)) {
+        for (const el of bindings.elements) known.add(el.name.text)
+      }
+      if (bindings && ts.isNamespaceImport(bindings)) {
+        known.add(bindings.name.text)
+      }
+    }
     if (ts.isVariableStatement(node)) {
       for (const decl of node.declarationList.declarations) {
-        if (!ts.isIdentifier(decl.name) || !decl.initializer) continue
+        if (!ts.isIdentifier(decl.name)) continue
+        known.add(decl.name.text)
+        if (!decl.initializer) continue
         const fn = unwrapHoc(decl.initializer)
         if (fn) candidates.push({ name: decl.name.text, fn })
       }
     }
     if (ts.isFunctionDeclaration(node) && node.name) {
+      known.add(node.name.text)
       candidates.push({ name: node.name.text, fn: node })
     }
   })
@@ -436,52 +577,41 @@ export const extractComponents = (
       | undefined = findRootJsx(fn)
     if (!jsx) continue
 
-    // провайдер-обёртки на корне (<Provider><section …>): смотрим сквозь,
-    // пока у PascalCase-корня ровно один элемент-ребёнок; className,
-    // переданный обёртке, достаётся настоящему корню (кейс <Resizer
-    // className="Island">)
-    const passed: ClassRead = { words: [], open: false }
-    while (jsx && !ts.isJsxFragment(jsx)) {
-      const opening = ts.isJsxElement(jsx) ? jsx.openingElement : jsx
-      if (!/^[A-Z]/.test(opening.tagName.getText())) break
-      for (const attr of opening.attributes.properties) {
-        if (
-          ts.isJsxAttribute(attr) &&
-          attr.name.getText() === 'className' &&
-          attr.initializer
-        ) {
-          const read = readClasses(attr.initializer)
-          passed.words.push(...read.words)
-          passed.open = passed.open || read.open
-        }
-      }
-      if (!ts.isJsxElement(jsx)) { jsx = undefined; break }
-      const elementChildren: (ts.JsxElement | ts.JsxSelfClosingElement)[] =
-        jsx.children.filter(
-          (c): c is ts.JsxElement | ts.JsxSelfClosingElement =>
-            ts.isJsxElement(c) || ts.isJsxSelfClosingElement(c)
-        )
-      if (elementChildren.length !== 1) { jsx = undefined; break }
-      jsx = elementChildren[0]
-    }
-    if (!jsx) continue
+    const found = findBoundary(jsx, name, known)
 
-    if (ts.isJsxFragment(jsx)) {
-      const root = emptyNode('#fragment')
-      for (const child of jsx.children) visitJsxChild(child, root)
-      skeletons.push({ name, root, styled: false })
+    if (found.kind === 'forwarded') {
+      // Класс-имя компонента отдан чужому компоненту (<Resizer className='Island'>).
+      // Тот кладёт его на СВОЙ корень и волен завернуть детей во что угодно —
+      // сколько уровней между `.Island` и нашей разметкой, мы не знаем.
+      // Гадать нельзя: это единственное место, где пришлось бы смотреть ВВЕРХ,
+      // а все наши селекторы смотрят вниз. Поэтому корень объявляется
+      // свободным: селектор `.Island`, ключи внутри не проверяются,
+      // значения свойств — по-прежнему проверяются.
+      const root = emptyNode('')
+      root.free = true
+      skeletons.push({ name, root, styled: true, rootTagKnown: false })
       continue
     }
 
-    const root = buildNode(jsx)
-    if (!root) continue
-    for (const cls of passed.words) {
-      if (!root.classes.includes(cls)) root.classes.push(cls)
+    if (found.kind === 'none') {
+      // класса-имени нет нигде — компонент прозрачен: его разметка вклеится
+      // в скелет владельца (обычная точка сборки, не граница стилей)
+      const plain = !ts.isJsxFragment(jsx) && !isComponentEl(jsx)
+      const root = plain ? buildNode(jsx) : emptyNode('#fragment')
+      if (!root) continue
+      if (!plain) {
+        const children = ts.isJsxFragment(jsx) ? jsx.children : [jsx]
+        for (const child of children) visitJsxChild(child, root)
+      }
+      skeletons.push({ name, root, styled: false, rootTagKnown: true })
+      continue
     }
-    root.openClasses = root.openClasses || passed.open
-    const styled = root.classes.includes(name)
-    if (styled) root.classes = root.classes.filter((c) => c !== name)
-    skeletons.push({ name, root, styled })
+
+    // Найден ровно один носитель класса на своём уровне: он и есть корень
+    // стилей. Всё, что над ним, нас не касается — селекторы вниз не смотрят.
+    const root = found.node
+    root.classes = root.classes.filter((c) => c !== name)
+    skeletons.push({ name, root, styled: true, rootTagKnown: found.tagKnown })
   }
   return skeletons
 }

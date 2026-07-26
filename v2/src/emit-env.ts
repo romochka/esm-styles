@@ -49,10 +49,13 @@ const emitNode = (
   }
 
   if (node.free) {
-    // зона контента: разметки нет, ключи не проверяются,
-    // но значения свойств — по-прежнему слой 1 (Free = Style)
+    // зона контента или неопределимый корень: разметки нет, ключи не
+    // проверяются, но значения свойств — по-прежнему слой 1 (Free = Style)
     const members = new Set<string>([qualified])
     for (const child of node.children) members.add(`${qualified}.${child.tag}`)
+    // на корне тут же живут @keyframes/@property: их тип обязан быть
+    // подмножеством общей index-сигнатуры, иначе TS2413
+    if (isRoot) members.add('Keyframes').add('PropertyRule')
     entries.unshift(
       `[k: string]: Free | CssValue | ${[...members].join(' | ')} | undefined`
     )
@@ -106,9 +109,15 @@ const emitNode = (
 }
 
 const emitComponent = (c: ProjectComponent, shortcuts: string[]): string => {
-  const out: string[] = [
-    `  /** \`<${c.root.tag} className="${c.name}">\` — ${c.source} */`,
-  ]
+  // корень неопределим (класс отдан чужому компоненту) — говорим это вслух
+  // в подсказке: структура здесь не проверяется, селектор будет `.Name`
+  const head = c.rootTagKnown
+    ? `\`<${c.root.tag} className="${c.name}">\` — ${c.source}`
+    : c.root.free
+      ? `\`.${c.name}\` — ${c.source}; корень не определён ` +
+        `(класс уходит в чужой компонент), структура не проверяется`
+      : `\`.${c.name}\` — ${c.source}; корень полиморфный, тег в селектор не идёт`
+  const out: string[] = [`  /** ${head} */`]
   emitNode(c.root, c.name, c.name, 1, shortcuts, true, out)
   return out.join('\n')
 }

@@ -285,6 +285,18 @@ export const lintProject = (
 
       // @keyframes/@property — не селекторы, внутрь не ходим
       if (key.startsWith('@keyframes') || key.startsWith('@property')) continue
+      // остаток v1: '__x'/'_x' в v2 не значат ничего и компилируются
+      // в бессмысленный селектор — молча пропускать нельзя
+      if (/^_/.test(key)) {
+        warn(
+          file,
+          prop.name,
+          `${component}: «${key}» — нотация v1; в v2 сдвиг вниз выражается ` +
+            `вложенностью, а класс пишется своим именем`,
+          'error'
+        )
+        continue
+      }
       // служебные ключи — тот же узел
       if (/^[:@[]/.test(key)) {
         walkStyle(value, node, nodePath, component, file)

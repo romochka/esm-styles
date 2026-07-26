@@ -140,7 +140,8 @@ export const emitCss = async (
             style as Record<string, unknown>,
             skeleton.root,
             opts.media,
-            rules
+            rules,
+            skeleton.rootTagKnown
           )
         } else {
           compileGlobal(style as Record<string, unknown>, opts.media, rules)

@@ -192,3 +192,74 @@ test('undefined в тернарнике — пустышка, а не слепо
   assert.deepEqual(button.classes, ['wrong'])
   assert.equal(button.openClasses, false)
 })
+
+test('корень ищется сквозь обёртки: селекторы смотрят только вниз', () => {
+  const [c] = extract(`
+    const Serp = () => (
+      <SourcesProvider sources={s}>
+        <section className="Serp">
+          <ol />
+        </section>
+      </SourcesProvider>
+    )
+  `)
+  assert.equal(c.styled, true)
+  assert.equal(c.root.tag, 'section')
+  assert.equal(c.rootTagKnown, true)
+  assert.equal(c.root.children[0].tag, 'ol')
+})
+
+test('класс, отданный чужому компоненту: корень свободный, тег неизвестен', () => {
+  const [c] = extract(`
+    import Resizer from './resizer'
+    const Island = ({ route }: any) => (
+      <Resizer className={cl('Island', route)} as="nav">
+        <section><div /></section>
+      </Resizer>
+    )
+  `)
+  assert.equal(c.styled, true)
+  assert.equal(c.rootTagKnown, false)
+  assert.equal(c.root.free, true)
+  // дерева нет: сколько уровней вставит обёртка — знает только она
+  assert.deepEqual(c.root.children, [])
+})
+
+test('тег из пропа: дерево известно, имя тега — нет', () => {
+  const [c] = extract(`
+    const Resizer = ({ as: Component = 'section', className }: any) => (
+      <Component className={cl('Resizer', className)}>
+        <div>{children}</div>
+      </Component>
+    )
+  `)
+  assert.equal(c.styled, true)
+  assert.equal(c.rootTagKnown, false)
+  assert.equal(c.root.free, false)
+  assert.equal(c.root.children[0].tag, 'div')
+})
+
+test('два носителя класса на одном уровне — корня нет', () => {
+  const [c] = extract(`
+    const Card = () => (
+      <div>
+        <section className="Card" />
+        <footer className="Card" />
+      </div>
+    )
+  `)
+  assert.equal(c.styled, false)
+})
+
+test('носитель ниже корня не мешает', () => {
+  const [c] = extract(`
+    const Card = () => (
+      <div className="Card">
+        <section className="Card" />
+      </div>
+    )
+  `)
+  assert.equal(c.styled, true)
+  assert.equal(c.root.tag, 'div')
+  assert.equal(c.rootTagKnown, true)
+})
