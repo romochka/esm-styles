@@ -121,8 +121,14 @@ const watchMode = async (): Promise<void> => {
 const migrate = async (): Promise<void> => {
   const fromDir = args[0] && path.resolve(args[0])
   if (!fromDir || !fs.existsSync(fromDir)) {
-    throw new Error('esm-styles migrate <папка-с-v1-стилями> [config]')
+    throw new Error(
+      'esm-styles migrate <папка-с-v1-стилями> [config] [--into <подпапка>]'
+    )
   }
+  // v1-этаж обычно ложится в свою подпапку стилей: без этого дерево
+  // источника вклеивается в корень stylesPath и теряет имя этажа
+  const intoFlag = args.indexOf('--into')
+  const into = intoFlag >= 0 ? (args[intoFlag + 1] ?? '') : ''
   const config = await loadConfig(configArg)
   const project = loadProject(config.appRoot, config.renders)
   const skeletons = new Map(project.styled.map((c) => [c.name, c.root]))
@@ -137,6 +143,7 @@ const migrate = async (): Promise<void> => {
   for (const rel of sources) {
     const target = path.join(
       config.stylesDir,
+      into,
       rel.replace(/\.styles\.mjs$/, '.styles.ts')
     )
     if (fs.existsSync(target)) {

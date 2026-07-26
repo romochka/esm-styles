@@ -7,8 +7,25 @@ import type * as CSS from 'csstype'
 /** Скалярное CSS-значение: строка (включая токены 'var(--…)') или число. */
 export type CssValue = string | number
 
+/**
+ * Геометрия SVG2 (`x`, `y`, `rx`, `d`, …) — в браузерах это настоящие
+ * CSS-свойства, но csstype знает только презентационные (fill, stroke).
+ * Без них рисование рамки через CSS краснело бы на ровном месте.
+ */
+type SvgGeometry = {
+  x?: CssValue
+  y?: CssValue
+  cx?: CssValue
+  cy?: CssValue
+  r?: CssValue
+  rx?: CssValue
+  ry?: CssValue
+  d?: string
+  pathLength?: CssValue
+}
+
 /** CSS-свойства в camelCase; длины принимают и числа (0, 700 и т.п.). */
-export type CssProperties = CSS.Properties<CssValue>
+export type CssProperties = CSS.Properties<CssValue> & SvgGeometry
 
 /**
  * Свободный узел стиля: свойства плюс произвольные вложенные селекторы.
