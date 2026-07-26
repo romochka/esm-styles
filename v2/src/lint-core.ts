@@ -48,6 +48,11 @@ type Match = {
   skipped: SkeletonNode[]
 }
 
+/** Как называть корень в тексте сообщений: тегом, если он известен,
+ *  иначе классом-именем компонента. */
+const rootLabel = (c: { name: string; root: SkeletonNode; rootTagKnown: boolean }): string =>
+  c.rootTagKnown && c.root.tag ? c.root.tag : `.${c.name}`
+
 /** Потомки узла с данным тегом (любая глубина), с путями. */
 const findDescendants = (
   node: SkeletonNode,
@@ -508,7 +513,7 @@ export const lintProject = (
         walkStyle(
           obj,
           skeleton.root,
-          [skeleton.root.tag],
+          [rootLabel(skeleton)],
           componentName,
           relFromCwd
         )
@@ -529,7 +534,7 @@ export const lintProject = (
             inspect(child, [...nodePath, child.tag])
           }
         }
-        inspect(skeleton.root, [skeleton.root.tag])
+        inspect(skeleton.root, [rootLabel(skeleton)])
         if (missing.length) {
           // список бывает длинным (крупный компонент, много служебной
           // разметки) — предупреждение должно оставаться читаемым

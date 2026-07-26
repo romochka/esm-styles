@@ -209,7 +209,7 @@ test('корень ищется сквозь обёртки: селекторы 
   assert.equal(c.root.children[0].tag, 'ol')
 })
 
-test('класс, отданный чужому компоненту: корень свободный, тег неизвестен', () => {
+test('класс, отданный чужому компоненту: корень открыт, тег неизвестен', () => {
   const [c] = extract(`
     import Resizer from './resizer'
     const Island = ({ route }: any) => (
@@ -220,8 +220,9 @@ test('класс, отданный чужому компоненту: корен
   `)
   assert.equal(c.styled, true)
   assert.equal(c.rootTagKnown, false)
-  assert.equal(c.root.free, true)
-  // дерева нет: сколько уровней вставит обёртка — знает только она
+  // узел открыт, но не свободен: грамматика обычная, неизвестно лишь дерево
+  assert.equal(c.root.openClasses, true)
+  assert.equal(c.root.free, false)
   assert.deepEqual(c.root.children, [])
 })
 

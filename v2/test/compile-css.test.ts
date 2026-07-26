@@ -108,7 +108,7 @@ test('шорткаты: at-правило и селектор-предок', () 
   assert.match(css, /\.dim-mode article\.X \{\n  opacity: 0.8;/)
 })
 
-test('соседи: + и ~, свободный режим внутри', () => {
+test('соседи: + и ~; внутри мы стоим на элементе соседа', () => {
   const css = compile(
     {
       header: { '+ p': { marginTop: 0 } },
@@ -117,7 +117,8 @@ test('соседи: + и ~, свободный режим внутри', () => {
     skeleton
   )
   assert.match(css, /article\.X > header \+ p \{\n  margin-top: 0;/)
-  assert.match(css, /article\.X ~ aside \.note \{\n  color: red;/)
+  // класс — на текущем элементе, как и везде вне зоны контента
+  assert.match(css, /article\.X ~ aside\.note \{\n  color: red;/)
 })
 
 test('@keyframes и @property на корне экспорта', () => {
