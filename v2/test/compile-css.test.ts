@@ -65,7 +65,7 @@ test('ключ вне скелета: тег — потомок, camelCase — �
     { aside: { width: '25%' }, todayOnly: { color: 'red' } },
     skeleton
   )
-  assert.match(css, /article\.X aside \{/)
+  assert.match(css, /article\.X > aside \{/)
   assert.match(css, /article\.X\.today-only \{/)
 })
 
@@ -157,19 +157,19 @@ test('зона контента: тег — потомок, класс — на 
     {
       section: {
         prose: {
-          h2: { margin: 0 }, // разметки внутри не знаем → потомок
+          h2: { margin: 0 }, // прямой ребёнок: глубину не гадаем
           callout: { color: 'red' }, // класс — на самой prose
-          ' .note': { color: 'blue' }, // потомок пишется явно
-          'h2.highlight': { color: 'green' }, // или называется тегом
+          ' .note': { color: 'blue' }, // потомок — только явным комбинатором
+          'h2.highlight': { color: 'green' }, // готовый селектор без комбинатора — тоже ребёнок
         },
       },
     },
     free
   )
-  assert.match(css, /article\.X > section\.prose h2 \{/)
+  assert.match(css, /article\.X > section\.prose > h2 \{/)
   assert.match(css, /article\.X > section\.prose\.callout \{/)
   assert.match(css, /article\.X > section\.prose \.note \{/)
-  assert.match(css, /article\.X > section\.prose h2\.highlight \{/)
+  assert.match(css, /article\.X > section\.prose > h2\.highlight \{/)
 })
 
 test('глобальные стили: *, картезиана, теги и классы', () => {

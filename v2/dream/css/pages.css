@@ -88,19 +88,19 @@
     padding: 2rem;
   }
 
-  main.StoryPage > section.prose p {
+  main.StoryPage > section.prose > p {
     line-height: 1.6;
   }
 
-  main.StoryPage > section.prose h2 {
+  main.StoryPage > section.prose > h2 {
     font-size: 1.3rem;
   }
 
-  main.StoryPage > section.prose a {
+  main.StoryPage > section.prose > a {
     color: var(--theme-accent);
   }
 
-  main.StoryPage > section.prose blockquote {
+  main.StoryPage > section.prose > blockquote {
     border-left: 3px solid var(--theme-ink-faint);
     padding-left: 1rem;
     color: var(--theme-ink-mild);
