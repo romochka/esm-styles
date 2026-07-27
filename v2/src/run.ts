@@ -20,6 +20,8 @@ import type { ResolvedConfig } from './config.ts'
 export type BuildResult = {
   summary: string
   warnings: Warning[]
+  /** всё, что сборщик записал: watcher не должен будить себя сам */
+  outputs: string[]
 }
 
 export const buildOnce = async (
@@ -43,12 +45,14 @@ export const buildOnce = async (
   // в '?v=' — без этого браузер держит старый файл по тому же адресу,
   // а обновлять метку на каждый прогон значит ломать кэш впустую.
   let stampChanged = false
+  let stampFile: string | undefined
   if (config.timestamp) {
     const file = path.resolve(
       config.appRoot,
       config.timestamp.path,
       config.timestamp.fileName ?? 'styles-version.ts'
     )
+    stampFile = file
     if (css.changed || !fs.existsSync(file)) {
       stampChanged = writeIfChanged(
         file,
@@ -71,5 +75,14 @@ export const buildOnce = async (
     `env: ${env.changed ? 'обновлён' : 'без изменений'}, ` +
     `css: ${css.changed ? 'обновлён' : 'без изменений'}` +
     (stampChanged ? ', метка версии обновлена' : '')
-  return { summary, warnings }
+  return {
+    summary,
+    warnings,
+    outputs: [
+      ...css.files,
+      config.envFile,
+      ...env.refModules.map((n) => path.join(config.stylesDir, `${n}.ts`)),
+      ...(stampFile ? [stampFile] : []),
+    ],
+  }
 }

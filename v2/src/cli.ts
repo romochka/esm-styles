@@ -80,12 +80,16 @@ const lint = async (): Promise<void> => {
 
 const watchMode = async (): Promise<void> => {
   let appRoot = ''
+  // Всё, что сборщик записал сам: иначе он будит себя своим же выхлопом
+  // (метка версии — .ts рядом со стилями, справочники, env).
+  const own = new Set<string>()
   const run = async (reason: string): Promise<void> => {
     const started = Date.now()
     try {
       const config = await loadConfig(configArg)
       appRoot = config.appRoot
-      const { summary, warnings } = await buildOnce(config)
+      const { summary, warnings, outputs } = await buildOnce(config)
+      for (const file of outputs) own.add(path.resolve(file))
       console.log(`\n[${time()}] ${reason} → ${summary}, ${Date.now() - started}ms`)
       console.log(formatWarnings(warnings))
     } catch (error) {
@@ -105,10 +109,7 @@ const watchMode = async (): Promise<void> => {
     if (!filename) return
     if (!filename.endsWith('.tsx') && !filename.endsWith('.ts')) return
     if (filename.includes('node_modules')) return
-    const base = path.basename(filename)
-    if (base === 'esm-styles-env.ts') return // свой выхлоп
-    if (base.startsWith('$')) return // свой выхлоп: справочники
-    if (filename.includes('css/') || filename.endsWith('.css')) return
+    if (own.has(path.resolve(appRoot, filename))) return // свой выхлоп
     trigger(filename)
   })
 
