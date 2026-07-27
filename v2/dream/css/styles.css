@@ -4,6 +4,7 @@
 
 @layer tokens, global, layout, components, pages;
 
+@import url('./tokens.css');
 @import url('./global.css');
 @import url('./layout.css');
 @import url('./components.css');
