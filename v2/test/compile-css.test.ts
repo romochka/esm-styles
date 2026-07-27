@@ -149,16 +149,27 @@ test('значения: пустая строка цитируется, числ
   assert.match(css, /--custom-prop: 3px;/)
 })
 
-test('зона контента: потомковые селекторы, теги и классы различаются', () => {
+test('зона контента: тег — потомок, класс — на текущем элементе', () => {
   const free = node('article', {
     children: [node('section', { classes: ['prose'], free: true })],
   })
   const css = compile(
-    { section: { prose: { h2: { margin: 0 }, callout: { color: 'red' } } } },
+    {
+      section: {
+        prose: {
+          h2: { margin: 0 }, // разметки внутри не знаем → потомок
+          callout: { color: 'red' }, // класс — на самой prose
+          ' .note': { color: 'blue' }, // потомок пишется явно
+          'h2.highlight': { color: 'green' }, // или называется тегом
+        },
+      },
+    },
     free
   )
   assert.match(css, /article\.X > section\.prose h2 \{/)
-  assert.match(css, /article\.X > section\.prose \.callout \{/)
+  assert.match(css, /article\.X > section\.prose\.callout \{/)
+  assert.match(css, /article\.X > section\.prose \.note \{/)
+  assert.match(css, /article\.X > section\.prose h2\.highlight \{/)
 })
 
 test('глобальные стили: *, картезиана, теги и классы', () => {
@@ -167,7 +178,8 @@ test('глобальные стили: *, картезиана, теги и кл
     {
       '*': { boxSizing: 'border-box' },
       'h1, h2': { margin: 0 },
-      body: { sideNote: { color: 'red' } },
+      // класс — на текущем элементе и здесь: правило одно на всех
+      body: { sideNote: { color: 'red' }, ' .aside-note': { color: 'blue' } },
     },
     {},
     rules
@@ -175,7 +187,8 @@ test('глобальные стили: *, картезиана, теги и кл
   const css = printRules(rules)
   assert.match(css, /^\* \{/m)
   assert.match(css, /h1, h2 \{/)
-  assert.match(css, /body \.side-note \{/)
+  assert.match(css, /body\.side-note \{/)
+  assert.match(css, /body \.aside-note \{/)
 })
 
 // --- отбор файлов этажа ------------------------------------------------------
