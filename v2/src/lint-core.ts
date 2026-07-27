@@ -30,6 +30,15 @@ export type Warning = {
   severity?: 'warning' | 'error'
 }
 
+const plural = (n: number, one: string, few: string, many: string): string => {
+  const mod100 = n % 100
+  if (mod100 >= 11 && mod100 <= 14) return many
+  const mod10 = n % 10
+  if (mod10 === 1) return one
+  if (mod10 >= 2 && mod10 <= 4) return few
+  return many
+}
+
 /** Имя, законное как CSS-свойство: csstype, вендорный префикс, переменная. */
 const isCssPropertyName = (key: string): boolean =>
   key.startsWith('--') || /^[A-Z]/.test(key) || cssPropertyNames.has(key)
@@ -39,6 +48,8 @@ export type LintOptions = {
   stylesDir: string
   /** база для относительных путей в выводе (по умолчанию cwd) */
   cwd?: string
+  /** показывать и слабый сигнал покрытия — элементы без правил */
+  all?: boolean
 }
 
 type Match = {
@@ -519,15 +530,23 @@ export const lintProject = (
           relFromCwd
         )
 
-        // непокрытые элементы и классы
+        // Покрытие — два разных сигнала, и путать их значит тонуть в шуме:
+        //   класс без единого правила — почти всегда разъезд: проп жив,
+        //     а стиль удалён или переименован. Это стоит сказать вслух;
+        //   элемент без правил — сплошь и рядом норма: в разметке полно
+        //     служебных обёрток и вложенных элементов, которым стили
+        //     не нужны. К тому же переименование элемента и так ловится
+        //     отдельным жёлтым («ключа нет в разметке»), так что сигнал
+        //     ещё и дублирующий. Показываем только по запросу (--all).
         const cov = coverageOf(componentName)
-        const missing: string[] = []
+        const missingClasses: string[] = []
+        const missingNodes: string[] = []
         const inspect = (node: SkeletonNode, nodePath: string[]): void => {
-          if (!cov.nodes.has(node)) missing.push(nodePath.join(' > '))
+          if (!cov.nodes.has(node)) missingNodes.push(nodePath.join(' > '))
           for (const cls of node.classes) {
             if (globallyStyled.has(cls)) continue // утилитарный класс
             if (!cov.classes.has(`${nodePath.join(' > ')}::${cls}`)) {
-              missing.push(`${nodePath.join(' > ')}.${cls}`)
+              missingClasses.push(`${nodePath.join(' > ')}.${cls}`)
             }
           }
           if (node.free) return // внутри зоны контента разметки нет
@@ -536,16 +555,26 @@ export const lintProject = (
           }
         }
         inspect(skeleton.root, [rootLabel(skeleton)])
+
+        const missing = opts.all
+          ? [...missingClasses, ...missingNodes]
+          : missingClasses
         if (missing.length) {
-          // список бывает длинным (крупный компонент, много служебной
-          // разметки) — предупреждение должно оставаться читаемым
           const shown = missing.slice(0, 8)
           const rest = missing.length - shown.length
           warn(
             relFromCwd,
             decl.name,
             `${componentName}: не стилизованы: ${shown.join(', ')}` +
-              (rest ? ` и ещё ${rest}` : '')
+              (rest ? ` и ещё ${rest}` : '') +
+              (!opts.all && missingNodes.length
+                ? `; плюс ${missingNodes.length} ${plural(
+                    missingNodes.length,
+                    'элемент',
+                    'элемента',
+                    'элементов'
+                  )} без правил (это норма — смотреть по «lint --all»)`
+                : '')
           )
         }
       }

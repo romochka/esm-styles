@@ -38,7 +38,9 @@ const emitNode = (
   depth: number,
   shortcuts: string[],
   isRoot: boolean,
-  out: string[]
+  out: string[],
+  /** дополнительные объявления в namespace узла (короткие имена на корне) */
+  extra: string[] = []
 ): void => {
   const pad = '  '.repeat(depth)
   const entries: string[] = []
@@ -104,7 +106,7 @@ const emitNode = (
     `${pad}}`
   )
 
-  if (node.children.length) {
+  if (node.children.length || extra.length) {
     out.push(`${pad}namespace ${name} {`)
     for (const child of node.children) {
       emitNode(
@@ -117,8 +119,37 @@ const emitNode = (
         out
       )
     }
+    for (const line of extra) out.push(`${pad}  ${line}`)
     out.push(`${pad}}`)
   }
+}
+
+/**
+ * Короткие имена узлов: `Markup.Serp.article` вместо
+ * `Markup.Serp.ol.li.article`. Ровно то же сокращение, что и в стилях —
+ * если тег под компонентом один, называть его полным путём незачем.
+ * Неоднозначные (несколько узлов с таким тегом) не сокращаем: пусть автор
+ * укажет путь, как и в стилях. Нужно это фрагментам: большой компонент
+ * делят на модули, и каждому модулю надо назвать свой узел.
+ */
+const shortAliases = (root: SkeletonNode, component: string): string[] => {
+  const paths = new Map<string, string[]>()
+  const walk = (node: SkeletonNode, trail: string[]): void => {
+    for (const child of node.children) {
+      const path = [...trail, child.tag]
+      const seen = paths.get(child.tag)
+      if (seen) seen.push(path.join('.'))
+      else paths.set(child.tag, [path.join('.')])
+      walk(child, path)
+    }
+  }
+  walk(root, [])
+
+  const direct = new Set(root.children.map((c) => c.tag))
+  return [...paths]
+    .filter(([tag, found]) => found.length === 1 && !direct.has(tag))
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([tag, found]) => `type ${tag} = ${component}.${found[0]}`)
 }
 
 const emitComponent = (c: ProjectComponent, shortcuts: string[]): string => {
@@ -131,7 +162,7 @@ const emitComponent = (c: ProjectComponent, shortcuts: string[]): string => {
         `(класс уходит в чужой компонент), структура не проверяется`
       : `\`.${c.name}\` — ${c.source}; корень полиморфный, тег в селектор не идёт`
   const out: string[] = [`  /** ${head} */`]
-  emitNode(c.root, c.name, c.name, 1, shortcuts, true, out)
+  emitNode(c.root, c.name, c.name, 1, shortcuts, true, out, shortAliases(c.root, c.name))
   return out.join('\n')
 }
 

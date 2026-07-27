@@ -76,6 +76,11 @@ declare namespace Markup {
         }
       }
     }
+    type a = ArchivePage.section.ul.li.a
+    type h3 = ArchivePage.section.h3
+    type li = ArchivePage.section.ul.li
+    type time = ArchivePage.section.ul.li.time
+    type ul = ArchivePage.section.ul
   }
 
   /** `<body className="Layout">` — app/layout.tsx */
@@ -107,6 +112,8 @@ declare namespace Markup {
         [k: `${string},${string}`]: Layout.footer.small | undefined
       }
     }
+    type a = Layout.header.a
+    type small = Layout.footer.small
   }
 
   /** `<main className="HomePage">` — app/page.tsx */
@@ -154,6 +161,7 @@ declare namespace Markup {
         [k: `${string},${string}`]: StoryPage.nav.h3 | undefined
       }
     }
+    type h3 = StoryPage.nav.h3
   }
 
   /** `<address className="Byline">` — components/byline.tsx */
@@ -225,6 +233,8 @@ declare namespace Markup {
         }
       }
     }
+    type a = Nav.ul.li.a
+    type li = Nav.ul.li
   }
 
   /** `<article className="Story">` — components/story.tsx */
@@ -275,5 +285,8 @@ declare namespace Markup {
         [k: `${string},${string}`]: Story.footer.a | undefined
       }
     }
+    type a = Story.footer.a
+    type h1 = Story.header.h1
+    type img = Story.main.img
   }
 }

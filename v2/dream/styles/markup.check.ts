@@ -152,7 +152,9 @@ export const openNodeChildrenStayStrict = {
 } satisfies StyleOf<Markup.Nav>
 
 // --- красное: граница компонента ------------------------------------------
-// (по спеке здесь обещано жёлтое; тема «границы vs layout» отложена)
+// Единственное категоричное утверждение о разметке: граница известна точно,
+// и речь о принадлежности правила, а не о «может не совпасть». Выход есть —
+// GlobalStyle, где автор прямо говорит «это про чужое».
 
 export const boundaryReach = {
   Byline: {
@@ -161,3 +163,17 @@ export const boundaryReach = {
     img: { width: '1rem' },
   },
 } satisfies StyleOf<Markup.Story>
+
+// --- короткие имена узлов (для фрагментов) ---------------------------------
+
+// Тег под компонентом один — путь называть незачем: то же сокращение,
+// что и в стилях. Нужно, когда большой компонент делят на модули.
+export const fragmentByShortName = {
+  fontSize: '2rem',
+  color: 'red',
+} satisfies Markup.Story.h1
+
+// Полный путь тоже работает — это один и тот же тип.
+export const fragmentByFullPath = {
+  fontSize: '2rem',
+} satisfies Markup.Story.header.h1

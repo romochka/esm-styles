@@ -4,7 +4,7 @@
 //   esm-styles watch [config]   непрерывный режим
 //   esm-styles gen   [config]   справочники + esm-styles-env.ts
 //   esm-styles css   [config]   справочники + CSS по этажам
-//   esm-styles lint  [config]   жёлтая диагностика
+//   esm-styles lint  [config]   жёлтая диагностика (--all — и слабые сигналы)
 //   esm-styles migrate <из> [config]   v1 .styles.mjs → v2 .styles.ts
 // [config] — путь к esm-styles.config.ts; по умолчанию ищется в cwd.
 
@@ -23,7 +23,9 @@ import { buildOnce } from './run.ts'
 import { migrateSource } from './migrate.ts'
 
 const [, , command = 'build', ...args] = process.argv
-const configArg = command === 'migrate' ? args[1] : args[0]
+// путь к конфигу ищем среди позиционных: флаги ('--all') им не являются
+const positional = args.filter((a) => !a.startsWith('--'))
+const configArg = command === 'migrate' ? positional[1] : positional[0]
 const time = () => new Date().toTimeString().slice(0, 8)
 
 const build = async (): Promise<void> => {
@@ -58,6 +60,8 @@ const css = async (): Promise<void> => {
 }
 
 const lint = async (): Promise<void> => {
+  // слабый сигнал покрытия (элементы без правил) — только по запросу
+  const all = args.includes('--all')
   const config = await loadConfig(configArg)
   const collections = await loadCollections(config)
   const project = loadProject(config.appRoot, config.renders)
@@ -66,6 +70,7 @@ const lint = async (): Promise<void> => {
     ...lintProject(project, {
       appRoot: config.appRoot,
       stylesDir: config.stylesDir,
+      all,
     }),
   ]
   console.log(formatWarnings(warnings))
@@ -119,7 +124,7 @@ const watchMode = async (): Promise<void> => {
 }
 
 const migrate = async (): Promise<void> => {
-  const fromDir = args[0] && path.resolve(args[0])
+  const fromDir = positional[0] && path.resolve(positional[0])
   if (!fromDir || !fs.existsSync(fromDir)) {
     throw new Error(
       'esm-styles migrate <папка-с-v1-стилями> [config] [--into <подпапка>]'
