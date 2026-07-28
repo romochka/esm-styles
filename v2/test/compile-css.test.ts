@@ -85,9 +85,21 @@ test('классы, границы, псевдо, атрибуты', () => {
     skeleton
   )
   assert.match(css, /article\.X\.compact \{/)
-  assert.match(css, /article\.X > \.Byline \{/)
+  // граница ищется по скелету, как тег: Byline использован внутри main,
+  // поэтому путь восстанавливается, где бы ключ ни стоял
+  assert.match(css, /article\.X > main > \.Byline \{/)
   assert.match(css, /article\.X:hover \{/)
   assert.match(css, /article\.X\[hidden\] \{/)
+})
+
+test('граница: на своём месте — прямой ребёнок, вне разметки — потомок', () => {
+  const css = compile(
+    { main: { Byline: { order: 1 } }, Ghost: { color: 'red' } },
+    skeleton
+  )
+  assert.match(css, /article\.X > main > \.Byline \{/)
+  // компонента нет в разметке: автор знает больше — потомок, плюс жёлтое
+  assert.match(css, /article\.X \.Ghost \{/)
 })
 
 test('картезиана запятых с разворачиванием каждой части', () => {

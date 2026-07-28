@@ -64,6 +64,11 @@ type Match = {
 const rootLabel = (c: { name: string; root: SkeletonNode; rootTagKnown: boolean }): string =>
   c.rootTagKnown && c.root.tag ? c.root.tag : `.${c.name}`
 
+/** Используется ли компонент в этом поддереве (на самом узле или ниже). */
+const usesComponent = (node: SkeletonNode, name: string): boolean =>
+  node.components.some((u) => u.name === name) ||
+  node.children.some((child) => usesComponent(child, name))
+
 /** Потомки узла с данным тегом (любая глубина), с путями. */
 const findDescendants = (
   node: SkeletonNode,
@@ -396,8 +401,21 @@ export const lintProject = (
         }
         continue
       }
-      // граница компонента: позиционирование, внутрь не идём
-      if (/^[A-Z]/.test(key)) continue
+      // граница компонента: позиционирование, внутрь не идём. Но сказать,
+      // что такого компонента в разметке нет, можем только мы: типы держат
+      // все PascalCase-ключи, а компилятор выпустит потомковый селектор
+      if (/^[A-Z]/.test(key)) {
+        if (!node.unknownTree && !usesComponent(node, key)) {
+          warn(
+            file,
+            prop.name,
+            `${component}: компонента «${key}» нет в разметке ` +
+              `${nodePath.join(' > ')} — правило скомпилируется потомковым ` +
+              `селектором и, скорее всего, ни с чем не совпадёт`
+          )
+        }
+        continue
+      }
       // прямой ребёнок
       const child = node.children.find((c) => c.tag === key)
       if (child) {
