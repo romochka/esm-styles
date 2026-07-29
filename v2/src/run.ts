@@ -40,6 +40,7 @@ export const buildOnce = async (
     floors: config.floors,
     importFloors: config.importFloors,
     nest: config.nestSelectors,
+    flatSpecificity: config.flatSpecificity,
     tokensCss: tokensCss(collections),
   })
   // Метка версии: меняется только вместе с CSS. Приложение подставляет её

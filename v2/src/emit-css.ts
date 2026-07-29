@@ -19,12 +19,16 @@ import {
   printRules,
   type Rule,
 } from './compile-css.ts'
+import { flattenSpecificity } from './flat-specificity.ts'
 
 export type CssOptions = {
   /** выносить общие префиксы соседних правил во вложенность (по умолчанию
    *  да). Выключается ради браузеров старше Baseline 2023 — выхлоп при этом
    *  тот же, теряется только экономия */
   nest?: boolean
+  /** вес правила равен весу его последнего шага: цепочка предков уходит
+   *  в `:where()`. Отбор тот же, меняется только специфичность */
+  flatSpecificity?: boolean
   /** база для outputPath этажей */
   appRoot: string
   stylesDir: string
@@ -121,7 +125,7 @@ type ExportRole =
   | { kind: 'global' }
   | { kind: 'fragment' }
 
-const classifyExports = (abs: string, text: string): Map<string, ExportRole> => {
+export const classifyExports = (abs: string, text: string): Map<string, ExportRole> => {
   const sf = ts.createSourceFile(abs, text, ts.ScriptTarget.Latest, true)
   const roles = new Map<string, ExportRole>()
   sf.forEachChild((st) => {
@@ -239,7 +243,10 @@ export const emitCss = async (
         }
       }
     }
-    const body = printRules(rules, opts.nest ?? true).trimEnd()
+    const body = printRules(
+      opts.flatSpecificity ? flattenSpecificity(rules) : rules,
+      opts.nest ?? true
+    ).trimEnd()
     const source =
       `/* Сгенерировано esm-styles v2, этаж «${floor.name}» — не редактировать */\n\n` +
       `@layer ${floor.name} {\n${body.replace(/^(?!$)/gm, '  ')}\n}\n`

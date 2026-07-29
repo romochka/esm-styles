@@ -34,6 +34,7 @@ export type ResolvedConfig = {
   floors: FloorConfig[]
   importFloors?: string[]
   nestSelectors?: boolean
+  flatSpecificity?: boolean
   timestamp?: TimestampConfig
   shortcuts: Record<string, string>
   collections: { [name: string]: Collection }
@@ -67,6 +68,7 @@ export const loadConfig = async (
     floors: raw.floors ?? [],
     importFloors: raw.importFloors,
     nestSelectors: raw.nestSelectors,
+    flatSpecificity: raw.flatSpecificity,
     timestamp: raw.timestamp,
     shortcuts: raw.shortcuts ?? {},
     collections: raw.collections ?? {},
