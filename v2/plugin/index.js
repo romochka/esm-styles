@@ -29,7 +29,7 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 ));
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-// v2/src/ts-plugin.ts
+// src/ts-plugin.ts
 var ts_plugin_exports = {};
 __export(ts_plugin_exports, {
   default: () => ts_plugin_default
@@ -37,11 +37,11 @@ __export(ts_plugin_exports, {
 module.exports = __toCommonJS(ts_plugin_exports);
 var import_node_path4 = __toESM(require("node:path"), 1);
 
-// v2/src/pipeline.ts
+// src/pipeline.ts
 var import_node_path2 = __toESM(require("node:path"), 1);
 var import_typescript2 = __toESM(require("typescript"), 1);
 
-// v2/src/skeleton.ts
+// src/skeleton.ts
 var import_typescript = __toESM(require("typescript"), 1);
 var kebabToCamel = (s) => s.replace(/-([a-z0-9])/g, (_, c) => c.toUpperCase());
 var isClassWord = (c) => /^[A-Za-z][A-Za-z0-9-]*$/.test(c);
@@ -450,7 +450,7 @@ var extractImports = (filePath, sourceText) => {
   return imports;
 };
 
-// v2/src/host.ts
+// src/host.ts
 var import_node_fs = __toESM(require("node:fs"), 1);
 var import_node_path = __toESM(require("node:path"), 1);
 var diskHost = {
@@ -477,7 +477,7 @@ var diskHost = {
   }
 };
 
-// v2/src/pipeline.ts
+// src/pipeline.ts
 var cloneNode = (node) => ({
   tag: node.tag,
   classes: [...node.classes],
@@ -660,11 +660,11 @@ var loadProject = (appRoot, renders = {}, host = diskHost) => {
   return { components, styled, transparent };
 };
 
-// v2/src/lint-core.ts
+// src/lint-core.ts
 var import_node_path3 = __toESM(require("node:path"), 1);
 var import_typescript3 = __toESM(require("typescript"), 1);
 
-// v2/src/css-props.ts
+// src/css-props.ts
 var import_node_fs2 = __toESM(require("node:fs"), 1);
 var import_node_module = require("node:module");
 var cssPropertyNames = (() => {
@@ -684,7 +684,7 @@ var htmlTags = new Set(
 );
 var cssPropertiesKnown = cssPropertyNames.size > 0;
 
-// v2/src/lint-core.ts
+// src/lint-core.ts
 var plural = (n, one, few, many) => {
   const mod100 = n % 100;
   if (mod100 >= 11 && mod100 <= 14) return many;
@@ -1136,7 +1136,7 @@ var lintProject = (project, opts) => {
   return warnings;
 };
 
-// v2/src/ts-plugin.ts
+// src/ts-plugin.ts
 var TOKEN_TYPES = [
   "class",
   "enum",

@@ -41,5 +41,18 @@
     "build": "rm -rf dist && tsc -p tsconfig.build.json && node src/build-plugin.ts",
     "prepare": "rm -rf dist && tsc -p tsconfig.build.json && node src/build-plugin.ts",
     "prepack": "rm -rf dist && tsc -p tsconfig.build.json && node src/build-plugin.ts"
-  }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/romochka/esm-styles.git",
+    "directory": "v2"
+  },
+  "keywords": [
+    "css",
+    "css-in-js",
+    "compiler",
+    "typescript",
+    "react"
+  ],
+  "license": "MIT"
 }
