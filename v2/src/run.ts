@@ -22,6 +22,8 @@ export type BuildResult = {
   warnings: Warning[]
   /** всё, что сборщик записал: watcher не должен будить себя сам */
   outputs: string[]
+  /** менялся ли CSS — по этому решают, дёргать ли перезагрузку страницы */
+  cssChanged: boolean
 }
 
 export const buildOnce = async (
@@ -80,6 +82,7 @@ export const buildOnce = async (
   return {
     summary,
     warnings,
+    cssChanged: css.changed,
     outputs: [
       ...css.files,
       config.envFile,

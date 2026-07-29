@@ -8,7 +8,7 @@
 //   esm-styles migrate <из> [config]   v1 .styles.mjs → v2 .styles.ts
 // [config] — путь к esm-styles.config.ts; по умолчанию ищется в cwd.
 
-import fs, { watch } from 'node:fs'
+import fs from 'node:fs'
 import path from 'node:path'
 import { loadConfig } from './config.ts'
 import {
@@ -21,6 +21,7 @@ import { emitEnv } from './emit-env.ts'
 import { lintProject, formatWarnings } from './lint-core.ts'
 import { buildOnce } from './run.ts'
 import { migrateSource } from './migrate.ts'
+import { watchProject } from './watch.ts'
 
 const [, , command = 'build', ...args] = process.argv
 // путь к конфигу ищем среди позиционных: флаги ('--all') им не являются
@@ -79,49 +80,19 @@ const lint = async (): Promise<void> => {
 }
 
 const watchMode = async (): Promise<void> => {
-  let appRoot = ''
-  // Всё, что сборщик записал сам: иначе он будит себя своим же выхлопом
-  // (метка версии — .ts рядом со стилями, справочники, env).
-  const own = new Set<string>()
-  const run = async (reason: string): Promise<void> => {
-    const started = Date.now()
-    try {
-      const config = await loadConfig(configArg)
-      appRoot = config.appRoot
-      const { summary, warnings, outputs } = await buildOnce(config)
-      for (const file of outputs) own.add(path.resolve(file))
-      console.log(`\n[${time()}] ${reason} → ${summary}, ${Date.now() - started}ms`)
+  const watcher = await watchProject({
+    configPath: configArg,
+    onBuild: ({ reason, summary, warnings, ms }) => {
+      console.log(`\n[${time()}] ${reason} → ${summary}, ${ms}ms`)
       console.log(formatWarnings(warnings))
-    } catch (error) {
+    },
+    onError: (error, reason) => {
       console.error(`\n[${time()}] ${reason} → ошибка:`, error)
-    }
-  }
-
-  await run('старт')
-
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const trigger = (reason: string): void => {
-    clearTimeout(timer)
-    timer = setTimeout(() => void run(reason), 80)
-  }
-
-  watch(appRoot, { recursive: true }, (_event, filename) => {
-    if (!filename) return
-    if (!filename.endsWith('.tsx') && !filename.endsWith('.ts')) return
-    if (filename.includes('node_modules')) return
-    if (own.has(path.resolve(appRoot, filename))) return // свой выхлоп
-    trigger(filename)
+    },
   })
-
-  // конфиг может лежать вне appRoot (например, в соседнем пакете)
-  const config = await loadConfig(configArg)
-  if (!config.configFile.startsWith(appRoot + path.sep)) {
-    watch(path.dirname(config.configFile), (_event, filename) => {
-      if (filename === path.basename(config.configFile)) trigger(filename)
-    })
-  }
-
-  console.log(`watcher: слежу за ${path.relative(process.cwd(), appRoot) || '.'}`)
+  console.log(
+    `watcher: слежу за ${path.relative(process.cwd(), watcher.appRoot) || '.'}`
+  )
 }
 
 const migrate = async (): Promise<void> => {
