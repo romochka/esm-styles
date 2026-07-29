@@ -17,7 +17,12 @@
 import path from 'node:path'
 import type ts from 'typescript'
 import { loadProject } from './pipeline.ts'
-import { lintProject, type Warning } from './lint-core.ts'
+import {
+  lintProject,
+  type KeyKind,
+  type KeyToken,
+  type Warning,
+} from './lint-core.ts'
 import type { SourceHost } from './host.ts'
 
 type PluginConfig = {
@@ -32,6 +37,52 @@ type PluginConfig = {
   renders?: Record<string, string>
   /** показывать и слабый сигнал покрытия — элементы без правил */
   all?: boolean
+  /** чем красить ключи: вид ключа → тип токена из легенды редактора.
+   *  Своих типов завести нельзя, поэтому переиспользуем чужие; какой
+   *  окажется читаемее — дело темы, и это настраивается */
+  highlight?: Partial<Record<KeyKind, TokenTypeName | false>> | false
+}
+
+/**
+ * Типы семантических токенов TypeScript в порядке его же перечисления:
+ * редактор знает их по номеру, поэтому порядок важнее имён.
+ * Своего типа («CSS-свойство», «тег разметки») завести нельзя — легенда
+ * закрыта, — так что раскраска выбирается из этих двенадцати.
+ */
+const TOKEN_TYPES = [
+  'class',
+  'enum',
+  'interface',
+  'namespace',
+  'typeParameter',
+  'type',
+  'parameter',
+  'variable',
+  'enumMember',
+  'property',
+  'function',
+  'member',
+] as const
+type TokenTypeName = (typeof TOKEN_TYPES)[number]
+
+/**
+ * Умолчания подобраны по контрасту в стандартных темах, а не по смыслу
+ * названий: property и variable красятся одинаково, class/type/namespace —
+ * тоже. Разных цветов в теме по умолчанию четыре, и категорий у нас четыре
+ * с половиной:
+ *   свойство   — property   (привычный цвет обычного ключа)
+ *   тег        — type       (бирюзовый: элемент разметки)
+ *   класс      — enumMember (яркий синий: состояние, вариант)
+ *   граница    — function   (жёлтый: компонент и есть функция, и это
+ *                            единственный ключ, за которым чужая территория)
+ *   служебный  — не красим: он в кавычках и уже виден строкой
+ */
+const DEFAULT_HIGHLIGHT: Record<KeyKind, TokenTypeName | false> = {
+  property: 'property',
+  tag: 'type',
+  class: 'enumMember',
+  boundary: 'function',
+  special: false,
 }
 
 /** Код диагностики: одно число на весь плагин. Точный смысл — в тексте,
@@ -157,15 +208,20 @@ const init = ({ typescript: tsMod }: { typescript: typeof ts }) => {
     // ещё и срок годности: пачка запросов подряд обслуживается кэшем,
     // а правка по соседству доезжает через полторы секунды.
     const MAX_AGE = 1500
-    let cache:
-      | { version: string; at: number; byFile: Map<string, Warning[]> }
-      | undefined
+    type Picture = {
+      version: string
+      at: number
+      byFile: Map<string, Warning[]>
+      tokens: Map<string, KeyToken[]>
+    }
+    let cache: Picture | undefined
 
-    const warningsFor = (fileName: string): Warning[] => {
+    const picture = (fileName: string): Picture => {
       const version = info.project.getProjectVersion()
       if (cache?.version !== version || Date.now() - cache.at > MAX_AGE) {
         const started = Date.now()
         const byFile = new Map<string, Warning[]>()
+        const tokens = new Map<string, KeyToken[]>()
         try {
           const project = loadProject(appRoot, renders, host)
           const warnings = lintProject(project, {
@@ -174,6 +230,11 @@ const init = ({ typescript: tsMod }: { typescript: typeof ts }) => {
             cwd: appRoot,
             all: config.all,
             host,
+            onKey: (token) => {
+              const list = tokens.get(token.fileName)
+              if (list) list.push(token)
+              else tokens.set(token.fileName, [token])
+            },
           })
           for (const w of warnings) {
             const list = byFile.get(w.fileName)
@@ -202,10 +263,13 @@ const init = ({ typescript: tsMod }: { typescript: typeof ts }) => {
             },
           ])
         }
-        cache = { version, at: Date.now(), byFile }
+        cache = { version, at: Date.now(), byFile, tokens }
       }
-      return cache.byFile.get(fileName) ?? []
+      return cache
     }
+
+    const warningsFor = (fileName: string): Warning[] =>
+      picture(fileName).byFile.get(fileName) ?? []
 
     const toDiagnostic = (
       w: Warning,
@@ -244,6 +308,57 @@ const init = ({ typescript: tsMod }: { typescript: typeof ts }) => {
       if (!file) return prior
       const ours = warningsFor(fileName).map((w) => toDiagnostic(w, file))
       return ours.length ? [...prior, ...ours] : prior
+    }
+
+    // --- семантическая подсветка ключей ------------------------------------
+    // Скелет уже знает, чем является каждый ключ; редактору это знание
+    // отдаётся тем же способом, что и TypeScript отдаёт своё.
+
+    const highlight: Record<KeyKind, TokenTypeName | false> =
+      config.highlight === false
+        ? { property: false, tag: false, class: false, boundary: false, special: false }
+        : { ...DEFAULT_HIGHLIGHT, ...config.highlight }
+
+    /** Формат 2020: (номер типа + 1) << 8 | модификаторы. */
+    const encoded = (name: TokenTypeName): number =>
+      (TOKEN_TYPES.indexOf(name) + 1) << 8
+
+    proxy.getEncodedSemanticClassifications = (fileName, span, format) => {
+      const prior = info.languageService.getEncodedSemanticClassifications(
+        fileName,
+        span,
+        format
+      )
+      // старый формат отдаёт другие числа — в него не лезем
+      if (format !== tsMod.SemanticClassificationFormat.TwentyTwenty) {
+        return prior
+      }
+      const ours: number[] = []
+      const taken: [number, number][] = []
+      for (const token of picture(fileName).tokens.get(fileName) ?? []) {
+        if (token.start < span.start || token.start >= span.start + span.length) {
+          continue
+        }
+        const type = highlight[token.kind]
+        if (!type) continue
+        ours.push(token.start, token.length, encoded(type))
+        taken.push([token.start, token.start + token.length])
+      }
+      if (!ours.length) return prior
+      // TypeScript красит те же ключи как свойства интерфейса; два токена
+      // на одном месте редактор разбирать не обязан — свои позиции забираем
+      const triples: [number, number, number][] = []
+      for (let i = 0; i + 3 <= prior.spans.length; i += 3) {
+        const start = prior.spans[i]
+        if (taken.some(([from, to]) => start >= from && start < to)) continue
+        triples.push([start, prior.spans[i + 1], prior.spans[i + 2]])
+      }
+      for (let i = 0; i + 3 <= ours.length; i += 3) {
+        triples.push([ours[i], ours[i + 1], ours[i + 2]])
+      }
+      // редактор собирает токены построчно и ждёт их по возрастанию
+      triples.sort((a, b) => a[0] - b[0])
+      return { spans: triples.flat(), endOfLineState: prior.endOfLineState }
     }
 
     log(`включён: разметка ${appRoot}, стили ${stylesDir}`)

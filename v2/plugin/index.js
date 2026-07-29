@@ -708,6 +708,16 @@ var findDescendants = (node, tag, prefix, results, chain = []) => {
 var lintProject = (project, opts) => {
   const cwd = opts.cwd ?? process.cwd();
   const host = opts.host ?? diskHost;
+  const markedKeys = /* @__PURE__ */ new Set();
+  const mark = opts.onKey ? (name, kind) => {
+    const start = name.getStart();
+    const fileName = name.getSourceFile().fileName;
+    const at = `${fileName}:${start}`;
+    if (markedKeys.has(at)) return;
+    markedKeys.add(at);
+    opts.onKey({ fileName, start, length: name.getEnd() - start, kind });
+  } : () => {
+  };
   const skeletons = new Map(project.styled.map((c) => [c.name, c]));
   const warnings = [];
   const warn = (fallback, node, message, severity = "warning") => {
@@ -859,6 +869,7 @@ var lintProject = (project, opts) => {
               );
             }
           }
+          if (isCssPropertyName(key)) mark(prop.name, "property");
           continue;
         }
         value = lit;
@@ -874,7 +885,10 @@ var lintProject = (project, opts) => {
       } else {
         continue;
       }
-      if (key.startsWith("@keyframes") || key.startsWith("@property")) continue;
+      if (key.startsWith("@keyframes") || key.startsWith("@property")) {
+        mark(prop.name, "special");
+        continue;
+      }
       if (/^_/.test(key)) {
         warn(
           file,
@@ -885,19 +899,23 @@ var lintProject = (project, opts) => {
         continue;
       }
       if (/^[:@[]/.test(key)) {
+        mark(prop.name, "special");
         walkStyle(value, node, nodePath, component, file, loose);
         continue;
       }
       if (/^[>+~\s]/.test(key)) {
+        mark(prop.name, "special");
         walkStyle(value, freeNode(), nodePath, component, file, true);
         continue;
       }
       if (key.startsWith(".")) {
+        mark(prop.name, "class");
         cov.classes.add(`${nodePath.join(" > ")}::${key.slice(1)}`);
         walkStyle(value, node, nodePath, component, file, loose);
         continue;
       }
       if (node.classes.includes(key)) {
+        mark(prop.name, "class");
         cov.classes.add(`${nodePath.join(" > ")}::${key}`);
         if (cssPropertyNames.has(key) || htmlTags.has(key)) {
           warn(
@@ -910,6 +928,7 @@ var lintProject = (project, opts) => {
         continue;
       }
       if (node.free) {
+        mark(prop.name, htmlTags.has(key) ? "tag" : "class");
         walkStyle(value, node, nodePath, component, file, loose);
         continue;
       }
@@ -953,6 +972,7 @@ var lintProject = (project, opts) => {
         continue;
       }
       if (/^[A-Z]/.test(key)) {
+        mark(prop.name, "boundary");
         if (!node.unknownTree && !usesComponent(node, key)) {
           warn(
             file,
@@ -964,6 +984,7 @@ var lintProject = (project, opts) => {
       }
       const child = node.children.find((c) => c.tag === key);
       if (child) {
+        mark(prop.name, "tag");
         walkStyle(value, child, [...nodePath, key], component, file, loose);
         continue;
       }
@@ -976,11 +997,13 @@ var lintProject = (project, opts) => {
           `${component}: \u043D\u0435\u043E\u0434\u043D\u043E\u0437\u043D\u0430\u0447\u043D\u044B\u0439 \u043F\u0443\u0442\u044C \xAB${key}\xBB \u2014 \u0441\u043E\u0432\u043F\u0430\u0434\u0430\u0435\u0442 \u0441 ${matches.map((m) => m.path.join(" > ")).join(" \u0438 \u0441 ")}; \u0443\u0442\u043E\u0447\u043D\u0438 \u043F\u0440\u043E\u043C\u0435\u0436\u0443\u0442\u043E\u0447\u043D\u044B\u043C \u0442\u0435\u0433\u043E\u043C`
         );
       }
+      if (matches.length) mark(prop.name, "tag");
       for (const match of matches) {
         for (const skipped of match.skipped) cov.nodes.add(skipped);
         walkStyle(value, match.node, match.path, component, file, true);
       }
       if (!matches.length) {
+        mark(prop.name, htmlTags.has(key) ? "tag" : "class");
         if (htmlTags.has(key) && !node.unknownTree) {
           warn(
             file,
@@ -1114,6 +1137,27 @@ var lintProject = (project, opts) => {
 };
 
 // v2/src/ts-plugin.ts
+var TOKEN_TYPES = [
+  "class",
+  "enum",
+  "interface",
+  "namespace",
+  "typeParameter",
+  "type",
+  "parameter",
+  "variable",
+  "enumMember",
+  "property",
+  "function",
+  "member"
+];
+var DEFAULT_HIGHLIGHT = {
+  property: "property",
+  tag: "type",
+  class: "enumMember",
+  boundary: "function",
+  special: false
+};
 var DIAGNOSTIC_CODE = 900001;
 var SOURCE = "esm-styles";
 var init = ({ typescript: tsMod }) => {
@@ -1201,11 +1245,12 @@ var init = ({ typescript: tsMod }) => {
     const renders = config.renders ?? fromFile.renders ?? {};
     const MAX_AGE = 1500;
     let cache;
-    const warningsFor = (fileName) => {
+    const picture = (fileName) => {
       const version = info.project.getProjectVersion();
       if (cache?.version !== version || Date.now() - cache.at > MAX_AGE) {
         const started = Date.now();
         const byFile = /* @__PURE__ */ new Map();
+        const tokens = /* @__PURE__ */ new Map();
         try {
           const project = loadProject(appRoot, renders, host);
           const warnings = lintProject(project, {
@@ -1213,7 +1258,12 @@ var init = ({ typescript: tsMod }) => {
             stylesDir,
             cwd: appRoot,
             all: config.all,
-            host
+            host,
+            onKey: (token) => {
+              const list = tokens.get(token.fileName);
+              if (list) list.push(token);
+              else tokens.set(token.fileName, [token]);
+            }
           });
           for (const w of warnings) {
             const list = byFile.get(w.fileName);
@@ -1239,10 +1289,11 @@ var init = ({ typescript: tsMod }) => {
             }
           ]);
         }
-        cache = { version, at: Date.now(), byFile };
+        cache = { version, at: Date.now(), byFile, tokens };
       }
-      return cache.byFile.get(fileName) ?? [];
+      return cache;
     };
+    const warningsFor = (fileName) => picture(fileName).byFile.get(fileName) ?? [];
     const toDiagnostic = (w, file) => {
       const max = file.text.length;
       const start = Math.min(w.start, max);
@@ -1268,6 +1319,41 @@ var init = ({ typescript: tsMod }) => {
       if (!file) return prior;
       const ours = warningsFor(fileName).map((w) => toDiagnostic(w, file));
       return ours.length ? [...prior, ...ours] : prior;
+    };
+    const highlight = config.highlight === false ? { property: false, tag: false, class: false, boundary: false, special: false } : { ...DEFAULT_HIGHLIGHT, ...config.highlight };
+    const encoded = (name) => TOKEN_TYPES.indexOf(name) + 1 << 8;
+    proxy.getEncodedSemanticClassifications = (fileName, span, format) => {
+      const prior = info.languageService.getEncodedSemanticClassifications(
+        fileName,
+        span,
+        format
+      );
+      if (format !== tsMod.SemanticClassificationFormat.TwentyTwenty) {
+        return prior;
+      }
+      const ours = [];
+      const taken = [];
+      for (const token of picture(fileName).tokens.get(fileName) ?? []) {
+        if (token.start < span.start || token.start >= span.start + span.length) {
+          continue;
+        }
+        const type = highlight[token.kind];
+        if (!type) continue;
+        ours.push(token.start, token.length, encoded(type));
+        taken.push([token.start, token.start + token.length]);
+      }
+      if (!ours.length) return prior;
+      const triples = [];
+      for (let i = 0; i + 3 <= prior.spans.length; i += 3) {
+        const start = prior.spans[i];
+        if (taken.some(([from, to]) => start >= from && start < to)) continue;
+        triples.push([start, prior.spans[i + 1], prior.spans[i + 2]]);
+      }
+      for (let i = 0; i + 3 <= ours.length; i += 3) {
+        triples.push([ours[i], ours[i + 1], ours[i + 2]]);
+      }
+      triples.sort((a, b) => a[0] - b[0]);
+      return { spans: triples.flat(), endOfLineState: prior.endOfLineState };
     };
     log(`\u0432\u043A\u043B\u044E\u0447\u0451\u043D: \u0440\u0430\u0437\u043C\u0435\u0442\u043A\u0430 ${appRoot}, \u0441\u0442\u0438\u043B\u0438 ${stylesDir}`);
     return proxy;

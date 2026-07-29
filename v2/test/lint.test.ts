@@ -12,10 +12,10 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { loadProject } from '../src/pipeline.ts'
-import { lintProject } from '../src/lint-core.ts'
+import { lintProject, type KeyToken } from '../src/lint-core.ts'
 
 /** Приложение на диске: разметка в корне, стили в styles/. */
-const lint = (files: Record<string, string>) => {
+const lint = (files: Record<string, string>, onKey?: (t: KeyToken) => void) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'esm-lint-'))
   for (const [rel, text] of Object.entries(files)) {
     const abs = path.join(root, rel)
@@ -27,6 +27,7 @@ const lint = (files: Record<string, string>) => {
       appRoot: root,
       stylesDir: path.join(root, 'styles'),
       cwd: root,
+      onKey,
     })
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
@@ -105,4 +106,38 @@ test('глобальные стили тоже проверяются на им�
   )
   assert.equal(found.length, 1)
   assert.match(found[0], /нет CSS-свойства «test1»/)
+})
+
+test('ключи размечаются по смыслу — тем же разбором, что и селекторы', () => {
+  const seen = new Map<string, string>()
+  const text =
+    `export const Card = {\n` +
+    `  display: 'flex',\n` + // свойство
+    `  urgent: { color: 'red' },\n` + // класс текущего элемента
+    `  header: { h1: { fontSize: '2rem' } },\n` + // теги
+    `  h1: { lineHeight: 1.2 },\n` + // прыжок через уровень — тоже тег
+    `  Byline: { marginTop: 0 },\n` + // граница компонента
+    `  ':hover': { color: 'blue' },\n` + // служебный
+    `} satisfies StyleOf<Markup.Card>\n`
+  lint(
+    {
+      'card.tsx': `
+        export const Card = ({ urgent }: { urgent: boolean }) => (
+          <article className={\`Card \${urgent ? 'urgent' : ''}\`}>
+            <header><h1>заголовок</h1></header>
+            <Byline />
+          </article>
+        )
+      `,
+      'styles/card.styles.ts': text,
+    },
+    (token) => seen.set(text.slice(token.start, token.start + token.length), token.kind)
+  )
+
+  assert.equal(seen.get('display'), 'property')
+  assert.equal(seen.get('urgent'), 'class')
+  assert.equal(seen.get('header'), 'tag')
+  assert.equal(seen.get('h1'), 'tag')
+  assert.equal(seen.get('Byline'), 'boundary')
+  assert.equal(seen.get("':hover'"), 'special')
 })

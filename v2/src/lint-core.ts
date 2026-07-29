@@ -53,6 +53,17 @@ const plural = (n: number, one: string, few: string, many: string): string => {
 const isCssPropertyName = (key: string): boolean =>
   key.startsWith('--') || /^[A-Z]/.test(key) || cssPropertyNames.has(key)
 
+/** Чем оказался ключ — то же знание, из которого растут селекторы.
+ *  Отдаём наружу, чтобы редактор мог раскрасить ключи по смыслу. */
+export type KeyKind = 'property' | 'class' | 'tag' | 'boundary' | 'special'
+
+export type KeyToken = {
+  fileName: string
+  start: number
+  length: number
+  kind: KeyKind
+}
+
 export type LintOptions = {
   appRoot: string
   stylesDir: string
@@ -62,6 +73,9 @@ export type LintOptions = {
   all?: boolean
   /** откуда читать исходники; по умолчанию диск (в редакторе — буферы) */
   host?: SourceHost
+  /** позвать на каждый разобранный ключ: обход и так знает, чем ключ
+   *  оказался, а второй такой обход неминуемо разъехался бы с этим */
+  onKey?: (token: KeyToken) => void
 }
 
 type Match = {
@@ -104,6 +118,21 @@ export const lintProject = (
 ): Warning[] => {
   const cwd = opts.cwd ?? process.cwd()
   const host = opts.host ?? diskHost
+  // Один и тот же литерал обходится по нескольку раз — по числу частей
+  // комма-ключа, по числу совпадений сокращённого пути, по числу мест,
+  // куда вклеен вынесенный фрагмент. Для жёлтого это правильно (претензия
+  // относится к каждому месту), для раскраски — нет: токен на позиции один.
+  const markedKeys = new Set<string>()
+  const mark = opts.onKey
+    ? (name: ts.Node, kind: KeyKind): void => {
+        const start = name.getStart()
+        const fileName = name.getSourceFile().fileName
+        const at = `${fileName}:${start}`
+        if (markedKeys.has(at)) return
+        markedKeys.add(at)
+        opts.onKey!({ fileName, start, length: name.getEnd() - start, kind })
+      }
+    : (): void => {}
   const skeletons = new Map(project.styled.map((c) => [c.name, c]))
   const warnings: Warning[] = []
 
@@ -331,6 +360,7 @@ export const lintProject = (
               )
             }
           }
+          if (isCssPropertyName(key)) mark(prop.name, 'property')
           continue
         }
         value = lit
@@ -349,7 +379,10 @@ export const lintProject = (
       }
 
       // @keyframes/@property — не селекторы, внутрь не ходим
-      if (key.startsWith('@keyframes') || key.startsWith('@property')) continue
+      if (key.startsWith('@keyframes') || key.startsWith('@property')) {
+        mark(prop.name, 'special')
+        continue
+      }
       // остаток v1: '__x'/'_x' в v2 не значат ничего и компилируются
       // в бессмысленный селектор — молча пропускать нельзя
       if (/^_/.test(key)) {
@@ -364,6 +397,7 @@ export const lintProject = (
       }
       // служебные ключи — тот же узел
       if (/^[:@[]/.test(key)) {
+        mark(prop.name, 'special')
         walkStyle(value, node, nodePath, component, file, loose)
         continue
       }
@@ -371,17 +405,20 @@ export const lintProject = (
       // автор, а не скелет — в типах это Free. Структуру не проверяем,
       // имена свойств внутри проверяем
       if (/^[>+~\s]/.test(key)) {
+        mark(prop.name, 'special')
         walkStyle(value, freeNode(), nodePath, component, file, true)
         continue
       }
       // '.класс-тёзка-тега' — класс текущего узла
       if (key.startsWith('.')) {
+        mark(prop.name, 'class')
         cov.classes.add(`${nodePath.join(' > ')}::${key.slice(1)}`)
         walkStyle(value, node, nodePath, component, file, loose)
         continue
       }
       // класс текущего узла (в т.ч. на элементе зоны контента)
       if (node.classes.includes(key)) {
+        mark(prop.name, 'class')
         cov.classes.add(`${nodePath.join(' > ')}::${key}`)
         if (cssPropertyNames.has(key) || htmlTags.has(key)) {
           warn(
@@ -399,6 +436,7 @@ export const lintProject = (
       // про ключи молчим, но идём внутрь — там надо проверять имена свойств
       // (типы в свободном узле их не знают)
       if (node.free) {
+        mark(prop.name, htmlTags.has(key) ? 'tag' : 'class')
         walkStyle(value, node, nodePath, component, file, loose)
         continue
       }
@@ -454,6 +492,7 @@ export const lintProject = (
       // что такого компонента в разметке нет, можем только мы: типы держат
       // все PascalCase-ключи, а компилятор выпустит потомковый селектор
       if (/^[A-Z]/.test(key)) {
+        mark(prop.name, 'boundary')
         if (!node.unknownTree && !usesComponent(node, key)) {
           warn(
             file,
@@ -468,6 +507,7 @@ export const lintProject = (
       // прямой ребёнок
       const child = node.children.find((c) => c.tag === key)
       if (child) {
+        mark(prop.name, 'tag')
         walkStyle(value, child, [...nodePath, key], component, file, loose)
         continue
       }
@@ -483,6 +523,7 @@ export const lintProject = (
             .join(' и с ')}; уточни промежуточным тегом`
         )
       }
+      if (matches.length) mark(prop.name, 'tag')
       for (const match of matches) {
         // промежуточные узлы сокращения не забыты, а сознательно пропущены
         for (const skipped of match.skipped) cov.nodes.add(skipped)
@@ -490,6 +531,10 @@ export const lintProject = (
         walkStyle(value, match.node, match.path, component, file, true)
       }
       if (!matches.length) {
+        // Красим по тому же правилу, по которому компилятор строит селектор:
+        // тег — элемент, остальное — класс. Даже если в разметке этого нет,
+        // ключ написан именно с таким смыслом, и цвет должен об этом говорить
+        mark(prop.name, htmlTags.has(key) ? 'tag' : 'class')
         // тег типы пропускают общим хвостом — сказать про него можем только мы;
         // класс на закрытом узле уже покраснел у tsc, на открытом — законен
         if (htmlTags.has(key) && !node.unknownTree) {

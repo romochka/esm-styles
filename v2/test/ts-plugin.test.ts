@@ -19,6 +19,22 @@ const tsserver = path.join(repoRoot, 'node_modules/typescript/lib/tsserver.js')
 
 type Diagnostic = { text: string; category: string; source?: string }
 
+/** Типы токенов TypeScript по порядку его перечисления (формат 2020). */
+const TOKEN_TYPES = [
+  'class',
+  'enum',
+  'interface',
+  'namespace',
+  'typeParameter',
+  'type',
+  'parameter',
+  'variable',
+  'enumMember',
+  'property',
+  'function',
+  'member',
+]
+
 /** Проект-фикстура: разметка, стили с заведомым жёлтым и tsconfig с плагином. */
 const makeFixture = (): string => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'esm-styles-plugin-'))
@@ -96,6 +112,7 @@ const openSession = (projectDir: string) => {
 
   type Waiter = { event: string; resolve: (body: unknown) => void }
   const waiters: Waiter[] = []
+  const answers = new Map<number, (body: unknown) => void>()
   let buffer = ''
   child.stdout!.on('data', (chunk: Buffer) => {
     buffer += chunk.toString('utf8')
@@ -108,7 +125,16 @@ const openSession = (projectDir: string) => {
       const message = JSON.parse(line) as {
         type: string
         event?: string
+        request_seq?: number
         body?: unknown
+      }
+      if (message.type === 'response') {
+        const answer = answers.get(message.request_seq ?? -1)
+        if (answer) {
+          answers.delete(message.request_seq!)
+          answer(message.body)
+        }
+        continue
       }
       if (message.type !== 'event') continue
       const index = waiters.findIndex((w) => w.event === message.event)
@@ -117,11 +143,26 @@ const openSession = (projectDir: string) => {
   })
 
   let seq = 0
-  const send = (command: string, args: unknown) => {
+  const send = (command: string, args: unknown): number => {
+    const current = ++seq
     child.stdin!.write(
-      `${JSON.stringify({ seq: ++seq, type: 'request', command, arguments: args })}\n`
+      `${JSON.stringify({ seq: current, type: 'request', command, arguments: args })}\n`
     )
+    return current
   }
+
+  /** Ответ на конкретный запрос (у команд без событий только он и есть). */
+  const ask = (command: string, args: unknown): Promise<unknown> =>
+    new Promise((resolve, reject) => {
+      const timer = setTimeout(
+        () => reject(new Error(`tsserver не ответил на «${command}» за 60 с`)),
+        60_000
+      )
+      answers.set(send(command, args), (body) => {
+        clearTimeout(timer)
+        resolve(body)
+      })
+    })
 
   const waitFor = (event: string): Promise<unknown> =>
     new Promise((resolve, reject) => {
@@ -146,7 +187,29 @@ const openSession = (projectDir: string) => {
     return body.diagnostics.filter((d) => d.source === 'esm-styles')
   }
 
-  return { send, ourDiagnostics, close: () => child.kill() }
+  /** Семантические токены файла: текст ключа → тип токена. */
+  const classifications = async (
+    file: string,
+    text: string
+  ): Promise<Map<string, string>> => {
+    const body = (await ask('encodedSemanticClassifications-full', {
+      file: path.join(projectDir, file),
+      start: 0,
+      length: text.length,
+      format: '2020',
+    })) as { spans?: number[] }
+    const spans = body?.spans ?? []
+    const map = new Map<string, string>()
+    for (let i = 0; i + 3 <= spans.length; i += 3) {
+      map.set(
+        text.slice(spans[i], spans[i] + spans[i + 1]),
+        TOKEN_TYPES[(spans[i + 2] >> 8) - 1]
+      )
+    }
+    return map
+  }
+
+  return { send, ourDiagnostics, classifications, close: () => child.kill() }
 }
 
 test('плагин отдаёт жёлтое линтера как диагностику редактора', async () => {
@@ -185,6 +248,24 @@ test('плагин отдаёт жёлтое линтера как диагно�
 
     // и диск при этом не тронут
     assert.ok(!fs.readFileSync(path.join(dir, file), 'utf8').includes('footer'))
+  } finally {
+    session.close()
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('плагин красит ключи по смыслу, а не одинаково', async () => {
+  const dir = makeFixture()
+  const session = openSession(dir)
+  const file = 'styles/card.styles.ts'
+  const text = fs.readFileSync(path.join(dir, file), 'utf8')
+  try {
+    session.send('open', { file: path.join(dir, file) })
+    const tokens = await session.classifications(file, text)
+    // до плагина все три ключа были одним и тем же property
+    assert.equal(tokens.get('display'), 'property')
+    assert.equal(tokens.get('header'), 'type')
+    assert.equal(tokens.get('h1'), 'type')
   } finally {
     session.close()
     fs.rmSync(dir, { recursive: true, force: true })
