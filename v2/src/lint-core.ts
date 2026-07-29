@@ -14,17 +14,27 @@
 // нечитаемый className), tsc не ловит опечатку в ИМЕНИ CSS-свойства — там
 // это держим мы, и держим красным: список свойств замкнут, сомнений нет.
 
-import fs from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
+import { diskHost, type SourceHost } from './host.ts'
 import type { Project } from './pipeline.ts'
 import type { SkeletonNode } from './skeleton.ts'
-import { cssPropertyNames, htmlTags } from './css-props.ts'
+import {
+  cssPropertyNames,
+  cssPropertiesKnown,
+  htmlTags,
+} from './css-props.ts'
 
 export type Warning = {
+  /** путь для человека: относительно cwd */
   file: string
+  /** абсолютный путь того файла, где стоит подчёркиваемый узел */
+  fileName: string
   line: number
   col: number
+  /** смещение и длина в файле — для редактора; в терминале не нужны */
+  start: number
+  length: number
   message: string
   /** по умолчанию предупреждение; error — то, что должно валить сборку */
   severity?: 'warning' | 'error'
@@ -50,6 +60,8 @@ export type LintOptions = {
   cwd?: string
   /** показывать и слабый сигнал покрытия — элементы без правил */
   all?: boolean
+  /** откуда читать исходники; по умолчанию диск (в редакторе — буферы) */
+  host?: SourceHost
 }
 
 type Match = {
@@ -91,27 +103,42 @@ export const lintProject = (
   opts: LintOptions
 ): Warning[] => {
   const cwd = opts.cwd ?? process.cwd()
+  const host = opts.host ?? diskHost
   const skeletons = new Map(project.styled.map((c) => [c.name, c]))
   const warnings: Warning[] = []
 
+  // Файл берём у самого узла, а не у того, кого линтуем: правило может
+  // прийти из импортированного фрагмента, и подчёркивать надо там, где оно
+  // написано. Переданный путь — запасной, для сообщений без узла.
   const warn = (
-    file: string,
+    fallback: string,
     node: ts.Node | undefined,
     message: string,
     severity: 'warning' | 'error' = 'warning'
   ) => {
     if (!node) {
-      warnings.push({ file, line: 1, col: 1, message, severity })
+      warnings.push({
+        file: path.relative(cwd, fallback),
+        fileName: fallback,
+        line: 1,
+        col: 1,
+        start: 0,
+        length: 0,
+        message,
+        severity,
+      })
       return
     }
     const sf = node.getSourceFile()
-    const { line, character } = sf.getLineAndCharacterOfPosition(
-      node.getStart()
-    )
+    const start = node.getStart()
+    const { line, character } = sf.getLineAndCharacterOfPosition(start)
     warnings.push({
-      file,
+      file: path.relative(cwd, sf.fileName),
+      fileName: sf.fileName,
       line: line + 1,
       col: character + 1,
+      start,
+      length: node.getEnd() - start,
       message,
       severity,
     })
@@ -140,19 +167,13 @@ export const lintProject = (
   const sourceCache = new Map<string, ts.SourceFile | null>()
   const loadSource = (abs: string): ts.SourceFile | null => {
     if (!sourceCache.has(abs)) {
-      try {
-        sourceCache.set(
-          abs,
-          ts.createSourceFile(
-            abs,
-            fs.readFileSync(abs, 'utf8'),
-            ts.ScriptTarget.Latest,
-            true
-          )
-        )
-      } catch {
-        sourceCache.set(abs, null)
-      }
+      const text = host.readFile(abs)
+      sourceCache.set(
+        abs,
+        text === undefined
+          ? null
+          : ts.createSourceFile(abs, text, ts.ScriptTarget.Latest, true)
+      )
     }
     return sourceCache.get(abs)!
   }
@@ -204,7 +225,7 @@ export const lintProject = (
     if (!spec || !spec.startsWith('.')) return undefined
     const base = path.resolve(path.dirname(sf.fileName), spec)
     for (const abs of [base, `${base}.ts`]) {
-      if (fs.existsSync(abs) && fs.statSync(abs).isFile()) {
+      if (host.fileExists(abs)) {
         const source = loadSource(abs)
         if (source) return { source, exported }
       }
@@ -270,7 +291,11 @@ export const lintProject = (
         if (!lit) {
           // скалярное значение — это CSS-свойство. Там, где разметка нам
           // неизвестна, типы имён свойств не проверяют: держим сами
-          if ((node.free || node.openClasses) && !isCssPropertyName(key)) {
+          if (
+            cssPropertiesKnown &&
+            (node.free || node.openClasses) &&
+            !isCssPropertyName(key)
+          ) {
             const init = prop.initializer
             const isPlainValue =
               ts.isStringLiteral(init) ||
@@ -459,20 +484,17 @@ export const lintProject = (
     }
   }
 
-  const styleFiles = (
-    fs.readdirSync(opts.stylesDir, { recursive: true }) as string[]
-  )
-    .filter((f) => f.endsWith('.styles.ts'))
+  const styleFiles = host
+    .listFiles(opts.stylesDir, ['.styles.ts'])
     .filter((f) => !f.includes('node_modules'))
     .sort()
 
-  const sources = styleFiles.map((rel) => {
-    const abs = path.join(opts.stylesDir, rel)
-    return {
-      relFromCwd: path.relative(cwd, abs),
-      sf: loadSource(abs)!,
-    }
-  })
+  const sources = styleFiles
+    .map((rel) => {
+      const abs = path.join(opts.stylesDir, rel)
+      return { abs, sf: loadSource(abs) }
+    })
+    .filter((s): s is { abs: string; sf: ts.SourceFile } => !!s.sf)
 
   // --- предпроход: классы, которые стилизованы глобально ---------------------
   // Утилитарный класс на чужой разметке живёт в GlobalStyle ('.Button', '.pill').
@@ -511,7 +533,7 @@ export const lintProject = (
     })
   }
 
-  for (const { relFromCwd, sf } of sources) {
+  for (const { abs, sf } of sources) {
     sf.forEachChild((statement) => {
       if (!ts.isVariableStatement(statement)) return
       for (const decl of statement.declarationList.declarations) {
@@ -529,7 +551,7 @@ export const lintProject = (
 
         if (decl.name.text !== componentName) {
           warn(
-            relFromCwd,
+            abs,
             decl.name,
             `экспорт «${decl.name.text}» стилизует ${componentName} — ` +
               `имена должны совпадать`
@@ -545,7 +567,7 @@ export const lintProject = (
           skeleton.root,
           [rootLabel(skeleton)],
           componentName,
-          relFromCwd
+          abs
         )
 
         // Покрытие — два разных сигнала, и путать их значит тонуть в шуме:
@@ -581,7 +603,7 @@ export const lintProject = (
           const shown = missing.slice(0, 8)
           const rest = missing.length - shown.length
           warn(
-            relFromCwd,
+            abs,
             decl.name,
             `${componentName}: не стилизованы: ${shown.join(', ')}` +
               (rest ? ` и ещё ${rest}` : '') +
@@ -602,10 +624,14 @@ export const lintProject = (
   // границы без стилей вообще
   for (const component of project.styled) {
     if (!styledExports.has(component.name)) {
+      const abs = path.join(opts.appRoot, component.source)
       warnings.push({
-        file: path.relative(cwd, path.join(opts.appRoot, component.source)),
+        file: path.relative(cwd, abs),
+        fileName: abs,
         line: 1,
         col: 1,
+        start: 0,
+        length: 0,
         message: `${component.name}: компонент-граница без единого стиля`,
       })
     }

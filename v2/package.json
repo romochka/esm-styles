@@ -22,6 +22,9 @@
       "types": "./src/cl.ts",
       "default": "./src/cl.ts"
     },
+    "./plugin": {
+      "default": "./plugin/index.js"
+    },
     "./package.json": "./package.json"
   },
   "dependencies": {

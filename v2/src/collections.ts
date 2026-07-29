@@ -263,7 +263,15 @@ export const checkCollections = (
 ): Warning[] => {
   const warnings: Warning[] = []
   const warn = (file: string, message: string) =>
-    warnings.push({ file: path.relative(cwd, file), line: 1, col: 1, message })
+    warnings.push({
+      file: path.relative(cwd, file),
+      fileName: file,
+      line: 1,
+      col: 1,
+      start: 0,
+      length: 0,
+      message,
+    })
 
   for (const col of collections) {
     const canon = col.modes[0]

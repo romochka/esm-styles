@@ -2,10 +2,10 @@
 // Используется генератором (gen.ts) и линтером (lint.ts): оба смотрят
 // на одну и ту же зрячую картину разметки.
 
-import fs from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
 import { extractComponents, extractImports, mergeNode } from './skeleton.ts'
+import { diskHost, type SourceHost } from './host.ts'
 import type {
   ComponentSkeleton,
   ComponentUsage,
@@ -56,10 +56,11 @@ const findSlot = (node: SkeletonNode): SkeletonNode | undefined => {
 
 export const loadProject = (
   appRoot: string,
-  renders: Record<string, string> = {}
+  renders: Record<string, string> = {},
+  host: SourceHost = diskHost
 ): Project => {
-  const tsxFiles = (fs.readdirSync(appRoot, { recursive: true }) as string[])
-    .filter((f) => f.endsWith('.tsx'))
+  const tsxFiles = host
+    .listFiles(appRoot, ['.tsx'])
     .filter((f) => !f.includes('node_modules') && !f.startsWith('.'))
     .sort()
 
@@ -67,7 +68,8 @@ export const loadProject = (
   const importsBySource = new Map<string, Map<string, string>>()
   for (const rel of tsxFiles) {
     const abs = path.join(appRoot, rel)
-    const text = fs.readFileSync(abs, 'utf8')
+    const text = host.readFile(abs)
+    if (text === undefined) continue
     for (const skeleton of extractComponents(abs, text)) {
       components.push({ ...skeleton, source: rel })
     }
@@ -104,8 +106,9 @@ export const loadProject = (
   // алиасный импорт указывает файл так же точно, как относительный
   const aliases: { prefix: string; target: string }[] = []
   const tsconfigFile = path.join(appRoot, 'tsconfig.json')
-  if (fs.existsSync(tsconfigFile)) {
-    const { config } = ts.readConfigFile(tsconfigFile, ts.sys.readFile)
+  const tsconfigText = host.readFile(tsconfigFile)
+  if (tsconfigText !== undefined) {
+    const { config } = ts.readConfigFile(tsconfigFile, () => tsconfigText)
     const paths: Record<string, unknown> = config?.compilerOptions?.paths ?? {}
     for (const [pattern, targets] of Object.entries(paths)) {
       const target = Array.isArray(targets) ? targets[0] : undefined

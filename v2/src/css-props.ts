@@ -32,6 +32,11 @@ export const htmlTags: ReadonlySet<string> = new Set(
     'rect text g defs use').split(' ')
 )
 
+/** Читается ли замкнутый мир CSS-свойств. Пустой набор — не «свойств нет»,
+ *  а «csstype не нашёлся»: утверждать по нему что-либо нельзя. Молчаливая
+ *  пустота однажды уже дала 127 красных на ровном месте. */
+export const cssPropertiesKnown = cssPropertyNames.size > 0
+
 /** Ключ класса для эмиссии/миграции: тёзки CSS-свойств и тегов —
  *  в кавычках с точкой ('.content', '.header'), иначе голый. */
 export const classKey = (cls: string): string =>
