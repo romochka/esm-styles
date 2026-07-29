@@ -40,12 +40,31 @@ export type EsmStylesViteOptions = {
   build?: boolean
 }
 
+/**
+ * Первая сборка — одна на процесс, а не одна на экземпляр плагина.
+ *
+ * Флага в замыкании не хватило: Vite перечитывает vite.config для второго
+ * окружения (у React Router их два — клиентское и серверное), и `esmStyles()`
+ * зовётся заново, с новым замыканием. Поэтому обещание живёт на globalThis
+ * под общим символом — переживает и повторный импорт конфига, и вторую копию
+ * самого пакета в дереве зависимостей.
+ */
+const BUILDS = Symbol.for('esm-styles.initial-builds')
+type BuildStore = { [BUILDS]?: Map<string, Promise<void>> }
+
+const buildOnceEver = (key: string, build: () => Promise<void>): Promise<void> => {
+  const store = globalThis as BuildStore
+  const started = (store[BUILDS] ??= new Map())
+  const running = started.get(key)
+  if (running) return running
+  const promise = build()
+  started.set(key, promise)
+  return promise
+}
+
 export const esmStyles = (options: EsmStylesViteOptions = {}) => {
   let watcher: Watcher | undefined
   let logger: Logger | undefined
-  // configResolved зовётся по разу на окружение (у React Router их два —
-  // клиентское и серверное), а собирать надо один раз
-  let built = false
 
   const say = (message: string): void => {
     if (logger) logger.info(`[esm-styles] ${message}`, { timestamp: true })
@@ -75,12 +94,13 @@ export const esmStyles = (options: EsmStylesViteOptions = {}) => {
     // Здесь же лечится и production-сборка: страница импортирует CSS,
     // которого иначе ещё нет.
     configResolved: async (): Promise<void> => {
-      if (options.build === false || built) return
-      built = true
+      if (options.build === false) return
       const config = await loadConfig(options.config)
-      const result = await buildOnce(config)
-      say(result.summary)
-      report(result.warnings)
+      await buildOnceEver(config.configFile, async () => {
+        const result = await buildOnce(config)
+        say(result.summary)
+        report(result.warnings)
+      })
     },
 
     configureServer: async (server: Server): Promise<void> => {
