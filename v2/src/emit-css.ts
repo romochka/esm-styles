@@ -20,6 +20,7 @@ import {
   type Rule,
 } from './compile-css.ts'
 import { flattenSpecificity } from './flat-specificity.ts'
+import { mergeTwins } from './merge-twins.ts'
 
 export type CssOptions = {
   /** выносить общие префиксы соседних правил во вложенность (по умолчанию
@@ -243,8 +244,11 @@ export const emitCss = async (
         }
       }
     }
+    // близнецы склеиваются до всего остального: список селекторов у одного
+    // правила вложенность потом разберёт как обычное правило
+    const merged = mergeTwins(rules)
     const body = printRules(
-      opts.flatSpecificity ? flattenSpecificity(rules) : rules,
+      opts.flatSpecificity ? flattenSpecificity(merged) : merged,
       opts.nest ?? true
     ).trimEnd()
     const source =
