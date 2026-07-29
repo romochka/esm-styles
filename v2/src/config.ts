@@ -33,6 +33,7 @@ export type ResolvedConfig = {
   typesImport: string
   floors: FloorConfig[]
   importFloors?: string[]
+  nestSelectors?: boolean
   timestamp?: TimestampConfig
   shortcuts: Record<string, string>
   collections: { [name: string]: Collection }
@@ -65,6 +66,7 @@ export const loadConfig = async (
     typesImport: raw.typesImport ?? 'esm-styles',
     floors: raw.floors ?? [],
     importFloors: raw.importFloors,
+    nestSelectors: raw.nestSelectors,
     timestamp: raw.timestamp,
     shortcuts: raw.shortcuts ?? {},
     collections: raw.collections ?? {},

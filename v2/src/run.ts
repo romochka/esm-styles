@@ -39,6 +39,7 @@ export const buildOnce = async (
     media: config.shortcuts,
     floors: config.floors,
     importFloors: config.importFloors,
+    nest: config.nestSelectors,
     tokensCss: tokensCss(collections),
   })
   // Метка версии: меняется только вместе с CSS. Приложение подставляет её

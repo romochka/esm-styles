@@ -21,6 +21,10 @@ import {
 } from './compile-css.ts'
 
 export type CssOptions = {
+  /** выносить общие префиксы соседних правил во вложенность (по умолчанию
+   *  да). Выключается ради браузеров старше Baseline 2023 — выхлоп при этом
+   *  тот же, теряется только экономия */
+  nest?: boolean
   /** база для outputPath этажей */
   appRoot: string
   stylesDir: string
@@ -235,7 +239,7 @@ export const emitCss = async (
         }
       }
     }
-    const body = printRules(rules).trimEnd()
+    const body = printRules(rules, opts.nest ?? true).trimEnd()
     const source =
       `/* Сгенерировано esm-styles v2, этаж «${floor.name}» — не редактировать */\n\n` +
       `@layer ${floor.name} {\n${body.replace(/^(?!$)/gm, '  ')}\n}\n`

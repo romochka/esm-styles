@@ -7,20 +7,20 @@
     gap: 0.6rem;
     font-style: normal;
     font-size: 0.85rem;
-  }
 
-  address.Byline > img {
-    width: 2rem;
-    height: 2rem;
-    border-radius: 50%;
-  }
+    > img {
+      width: 2rem;
+      height: 2rem;
+      border-radius: 50%;
+    }
 
-  address.Byline > b {
-    font-weight: 600;
-  }
+    > b {
+      font-weight: 600;
+    }
 
-  address.Byline > time {
-    color: var(--theme-ink-mild);
+    > time {
+      color: var(--theme-ink-mild);
+    }
   }
 
   figure.Gallery {
@@ -28,16 +28,16 @@
     display: grid;
     grid-template-columns: repeat(3, 1fr);
     gap: 0.5rem;
-  }
 
-  figure.Gallery > img, figure.Gallery > figcaption {
-    margin: 0;
-  }
+    > img, > figcaption {
+      margin: 0;
+    }
 
-  figure.Gallery > img {
-    aspect-ratio: 1;
-    object-fit: cover;
-    border-radius: var(--device-radius-sm);
+    > img {
+      aspect-ratio: 1;
+      object-fit: cover;
+      border-radius: var(--device-radius-sm);
+    }
   }
 
   @supports not (aspect-ratio: 1) {
@@ -70,46 +70,52 @@
     --nav-accent: var(--theme-ink-faint);
   }
 
-  nav.Nav > button {
-    display: none;
-  }
+  nav.Nav {
+    > button {
+      display: none;
+    }
 
-  nav.Nav > button.wrong {
-    background-color: red;
-  }
+    > button.wrong {
+      background-color: red;
+    }
 
-  nav.Nav > ul {
-    display: flex;
-    gap: 1.5rem;
-    list-style: none;
-    margin: 0;
-    padding: 0;
-  }
+    > ul {
+      display: flex;
+      gap: 1.5rem;
+      list-style: none;
+      margin: 0;
+      padding: 0;
 
-  nav.Nav > ul > li > a {
-    text-decoration: none;
-    color: var(--theme-ink-mild);
-  }
+      > li {
+        > a {
+          text-decoration: none;
+          color: var(--theme-ink-mild);
+        }
 
-  nav.Nav > ul > li > a:hover {
-    color: var(--theme-ink-strong);
-  }
+        > a:hover {
+          color: var(--theme-ink-strong);
+        }
 
-  nav.Nav > ul > li > a.active {
-    color: var(--theme-ink-strong);
-    border-bottom: 2px solid var(--nav-accent);
+        > a.active {
+          color: var(--theme-ink-strong);
+          border-bottom: 2px solid var(--nav-accent);
+        }
+      }
+    }
   }
 
   @media (max-width: 767px) {
-    nav.Nav > button {
-      display: block;
-      background: none;
-      border: none;
-      font-size: 1.4rem;
-    }
+    nav.Nav {
+      > button {
+        display: block;
+        background: none;
+        border: none;
+        font-size: 1.4rem;
+      }
 
-    nav.Nav > ul {
-      display: none;
+      > ul {
+        display: none;
+      }
     }
 
     nav.Nav.open > ul {
@@ -135,79 +141,83 @@
     flex-direction: column;
     gap: 1rem;
     animation: storyAppear 0.3s ease-out;
-  }
 
-  article.Story > header > h1 {
-    font-size: 2rem;
-    line-height: 1.15;
-  }
+    > header {
+      > h1 {
+        font-size: 2rem;
+        line-height: 1.15;
+      }
 
-  article.Story > header > p {
-    font-style: italic;
-    color: var(--theme-ink-mild);
-  }
+      > p {
+        font-style: italic;
+        color: var(--theme-ink-mild);
+      }
+    }
 
-  article.Story > .Byline {
-    margin-top: -0.5rem;
-  }
+    > .Byline {
+      margin-top: -0.5rem;
+    }
 
-  article.Story > main > img {
-    width: 100%;
-    height: auto;
-    object-fit: cover;
-    border-radius: var(--device-radius-sm);
-  }
+    > main > img {
+      width: 100%;
+      height: auto;
+      object-fit: cover;
+      border-radius: var(--device-radius-sm);
+    }
 
-  article.Story > footer {
-    font-size: 0.8rem;
-  }
+    > footer {
+      font-size: 0.8rem;
 
-  article.Story > footer > a {
-    text-decoration: none;
-    color: var(--theme-accent);
+      > a {
+        text-decoration: none;
+        color: var(--theme-accent);
+      }
+    }
   }
 
   article.Story.compact {
     flex-direction: row;
     gap: 1.5rem;
-  }
 
-  article.Story.compact > header > h1 {
-    font-size: 1.2rem;
-  }
+    > header > h1 {
+      font-size: 1.2rem;
+    }
 
-  article.Story.compact > .Byline {
-    display: none;
-  }
+    > .Byline {
+      display: none;
+    }
 
-  article.Story.compact > main {
-    order: -1;
-  }
+    > main {
+      order: -1;
 
-  article.Story.compact > main > img {
-    width: 10rem;
-    aspect-ratio: 4 / 3;
-  }
+      > img {
+        width: 10rem;
+        aspect-ratio: 4 / 3;
+      }
 
-  article.Story.compact > main > p {
-    display: none;
+      > p {
+        display: none;
+      }
+    }
   }
 
   @media (max-width: 767px) {
     article.Story.compact {
       gap: 1rem;
-    }
 
-    article.Story.compact > header > h1 {
-      font-size: 1rem;
-    }
+      > header {
+        > h1 {
+          font-size: 1rem;
+        }
 
-    article.Story.compact > header > p {
-      font-size: 0.85rem;
-    }
+        > p {
+          font-size: 0.85rem;
+        }
+      }
 
-    article.Story.compact > main > img {
-      width: 6.5rem;
+      > main > img {
+        width: 6.5rem;
+      }
     }
   }
 

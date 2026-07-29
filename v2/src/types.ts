@@ -179,6 +179,11 @@ export type EsmStylesConfig = {
   timestamp?: TimestampConfig
   /** какие этажи входят в главный CSS; по умолчанию — без outputPath */
   importFloors?: string[]
+  /** выносить общие префиксы соседних правил во вложенность (по умолчанию
+   *  да). Смысл правил не меняется — это чистая факторизация; выключать
+   *  нужно только ради браузеров старше Baseline 2023 (Chrome 112,
+   *  Safari 16.5, Firefox 117) */
+  nestSelectors?: boolean
   /** откуда генерируемый esm-styles-env.ts берёт типы;
    *  по умолчанию 'esm-styles' (пакет) */
   typesImport?: string

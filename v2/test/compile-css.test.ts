@@ -31,7 +31,9 @@ const compile = (
 ): string => {
   const rules: Rule[] = []
   compileComponent('X', style, root, media, rules)
-  return printRules(rules)
+  // плоско: эти тесты про селекторы, а не про печать — вложенность
+  // проверяется отдельно, в nest-css.test.ts
+  return printRules(rules, false)
 }
 
 const skeleton = node('article', {
@@ -196,7 +198,7 @@ test('глобальные стили: *, картезиана, теги и кл
     {},
     rules
   )
-  const css = printRules(rules)
+  const css = printRules(rules, false)
   assert.match(css, /^\* \{/m)
   assert.match(css, /h1, h2 \{/)
   assert.match(css, /body\.side-note \{/)
