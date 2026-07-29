@@ -1,292 +1,317 @@
-# esm-styles v2 — нотация
+# esm-styles v2 — notation
 
-Зафиксирована 2026-07-23, уточнена в бою. Живая иллюстрация — воображаемое
-приложение в `v2/dream/`; боевая проверка — миграция truestory.
+> Translated from [NOTATION.ru.md](./NOTATION.ru.md), the canonical version.
+> If the two disagree, the Russian one is right.
 
-Спека первична: реализация подгоняется под неё, а не наоборот. Но правила
-здесь не выдуманы за столом — почти каждое уточнение пришло из практики,
-и если текст расходится с компилятором, это баг одного из двух, а не
-«так исторически сложилось».
+Fixed on 2026-07-23, refined in the field. The living illustration is an
+imaginary application in `v2/dream/`; the field test is the truestory migration.
 
-## Принцип
+The spec comes first: the implementation is fitted to it, not the other way
+round. But the rules here were not invented at a desk — almost every
+refinement came out of practice, and if the text disagrees with the compiler,
+that is a bug in one of the two, not "how it historically ended up".
 
-Пара `компонент.tsx` + `компонент.styles.ts` — неделимая единица компиляции.
-Компилятор **зрячий**: он читает разметку компонента и использует её
-для компиляции точных селекторов и для диагностики.
-Стиль — портрет разметки: вложенность ключей повторяет дерево элементов.
+## Principle
 
-Зрячий — не значит всеведущий. Разметку можно прочесть не всю: имена классов
-бывают вычисляемыми, содержимое — приходить из markdown, корень — из чужой
-библиотеки. Поэтому строгость — **свойство узла, а не системы**: компилятор
-строг там, где видит, и молча отступает там, где не видит, объявляя слепоту
-сам. Требовать всеведения — значит наращивать исключения в компиляторе
-и штрафовать автора за них; этого мы не делаем.
+The pair `component.tsx` + `component.styles.ts` is the indivisible unit of
+compilation. The compiler is **seeing**: it reads the component's markup and
+uses it to compile exact selectors and to produce diagnostics.
+A style is a portrait of the markup: the nesting of keys repeats the tree of
+elements.
 
-## Грамматика ключей
+Seeing does not mean all-knowing. Markup cannot always be read in full: class
+names are sometimes computed, content can arrive from markdown, the root can
+come from someone else's library. So strictness is **a property of a node, not
+of the system**: the compiler is strict where it sees, and silently backs off
+where it does not, declaring its own blindness. Demanding omniscience would
+mean piling exceptions into the compiler and fining the author for them; we do
+not do that.
 
-Чем является ключ, решает **значение**: примитив — это CSS-свойство,
-объект — это структура (элемент, класс, граница, спец-ключ). Тёзки законны
-и различаются тем же правилом:
+Two words run through the whole document. **Red** is a tsc error — the compiler
+is certain and refuses to proceed. **Yellow** is a linter warning — a statement
+about markup, which always means "as far as I could see it". Where the line
+between them falls, and why, is the subject of [Diagnostics](#diagnostics).
+
+## Grammar of keys
+
+What a key is, is decided by its **value**: a primitive is a CSS property, an
+object is structure (an element, a class, a boundary, a special key).
+Namesakes are legal and are told apart by the same rule:
 
 ```ts
-color: 'green'                    // свойство
-color: { borderColor: 'orange' }  // класс .color
+color: 'green'                    // property
+color: { borderColor: 'orange' }  // the .color class
 ```
 
-| Ключ | Смысл | Пример → CSS |
+| Key | Meaning | Example → CSS |
 |---|---|---|
-| имя тега | **прямой ребёнок** (путь восстанавливается по скелету) | `header: { h1: {…} }` → `header > h1` |
-| camelCase (не тег) | класс **на текущем элементе**, в CSS — kebab-case | `a: { active: {…} }` → `a.active`; `sideContent` → `.side-content` |
-| PascalCase | граница дочернего компонента — **элемент ниже**, место ищется по скелету | `Byline: {…}` → `> .Byline`, `> main > .Byline` или ` .Byline` |
-| `':…'`, `'::…'` | псевдокласс / псевдоэлемент на текущем | `':hover'`, `'::before'` |
-| `'[…]'` | атрибут на текущем | `'[disabled]'` |
-| `'@…'` | at-правило или шорткат из конфига | `'@media (…)'`, `'@mobile'` |
-| `'.имя'` | класс-тёзка тега или CSS-свойства (редкость) | `'.button'`, `'.outline'` |
-| `'> x'` | явный ребёнок (скелет при этом не теряется) | `'> div'` |
-| `' x'`, `' .x'` | явный потомок — пробел, как в CSS | `' .tools'` |
-| `'+ x'`, `'~ x'` | сосед текущего элемента; разметка соседа не проверяется | `'+ .members'` |
+| tag name | **direct child** (the path is recovered from the skeleton) | `header: { h1: {…} }` → `header > h1` |
+| camelCase (not a tag) | a class **on the current element**, kebab-case in CSS | `a: { active: {…} }` → `a.active`; `sideContent` → `.side-content` |
+| PascalCase | boundary of a child component — **an element below**, its place is looked up in the skeleton | `Byline: {…}` → `> .Byline`, `> main > .Byline` or ` .Byline` |
+| `':…'`, `'::…'` | pseudo-class / pseudo-element on the current element | `':hover'`, `'::before'` |
+| `'[…]'` | attribute on the current element | `'[disabled]'` |
+| `'@…'` | at-rule or a shortcut from the config | `'@media (…)'`, `'@mobile'` |
+| `'.name'` | a class that is a namesake of a tag or of a CSS property (rare) | `'.button'`, `'.outline'` |
+| `'> x'` | explicit child (the skeleton is not lost this time) | `'> div'` |
+| `' x'`, `' .x'` | explicit descendant — a space, as in CSS | `' .tools'` |
+| `'+ x'`, `'~ x'` | sibling of the current element; the sibling's markup is not checked | `'+ .members'` |
 
-Подчёркивания `_x` и `__x` — legacy v1, и линтер зовёт их **ошибкой**:
-в v2 они не значат ничего и компилируются в бессмысленный селектор.
-Сдвиг вниз выражается деревом или явным комбинатором (`' .x'` вместо `__x`),
-коллизии имён решает точка (`'.x'`).
+Underscores `_x` and `__x` are legacy v1, and the linter calls them an
+**error**: in v2 they mean nothing and compile into a meaningless selector.
+A shift downwards is expressed by the tree or by an explicit combinator
+(`' .x'` instead of `__x`), and name collisions are settled by the dot
+(`'.x'`).
 
-**Класс всегда на текущем элементе. Исключений нет.** Это правило не зависит
-от того, знаем мы дерево или нет: после `'> a'`, за границей чужого
-компонента, на теге вне скелета, в зоне контента, в глобальных стилях —
-везде голый camelCase значит «класс здесь»:
+**A class is always on the current element. There are no exceptions.** This
+rule does not depend on whether we know the tree or not: after `'> a'`, past
+someone else's component boundary, on a tag outside the skeleton, in a content
+zone, in global styles — everywhere a bare camelCase means "a class here":
 
 ```ts
 a: { textDecoration: 'none', b: {…}, c: {…} }
 // a { text-decoration: none }
-// a > b   — тег, значит элемент
-// a.c     — не тег, значит класс ЭТОГО элемента
+// a > b   — a tag, so an element
+// a.c     — not a tag, so a class on THIS element
 ```
 
-**Тег — это прямой ребёнок. Тоже всегда.** Компилятор не гадает о глубине:
-он либо восстанавливает путь по скелету (сокращённый путь `ul: { a }` при
-разметке `ul > li > a` даёт `ul > li > a` — потому что он это ЗНАЕТ), либо
-берёт то, что написано. Там, где скелета нет — зона контента, глобальные
-стили, за границей чужого компонента, — `a: { b: {…} }` значит `a > b`,
-и ничего другого.
+**A tag is a direct child. Also always.** The compiler does not guess at depth:
+it either recovers the path from the skeleton (the shortcut path `ul: { a }`
+with markup `ul > li > a` gives `ul > li > a` — because it KNOWS this), or
+takes what is written. Where there is no skeleton — a content zone, global
+styles, past someone else's component boundary — `a: { b: {…} }` means
+`a > b`, and nothing else.
 
-Это делает нотацию многословной: `prose: { p: {…}, blockquote: { p: {…} } }`
-вместо одного `p`. Так и задумано — избыточно, но однозначно, и одинаково
-читается человеком и агентом. Сокращать длинные цепочки будет
-пост-обработка, а не догадки компилятора.
+This makes the notation verbose: `prose: { p: {…}, blockquote: { p: {…} } }`
+instead of a single `p`. That is the intent — redundant but unambiguous, and
+read the same way by a human and by an agent. Shortening long chains will be
+the job of post-processing, not of the compiler's guesswork.
 
-**Комбинатор пишет автор.** Ключ, начинающийся с комбинатора, компилятор
-приклеивает как есть: `' .tools'` (потомок), `'> div'` (ребёнок),
-`'+ p'` / `'~ aside'` (соседи). Явный `'> div'` при этом **не ослепляет**
-компилятор: если такой ребёнок есть в скелете, проверка идёт дальше внутрь.
+**The combinator is written by the author.** A key that starts with a
+combinator is glued on by the compiler as is: `' .tools'` (descendant),
+`'> div'` (child), `'+ p'` / `'~ aside'` (siblings). An explicit `'> div'`
+does **not blind** the compiler: if such a child exists in the skeleton,
+checking carries on further inside.
 
-**Готовый селектор** — ключ с любым неидентификаторным символом — уходит
-в CSS как написан: `'h2.highlight'`, `'path.underscore'`, `':is(a, button)'`,
-`' .x:nth-child(2):not(:has(a)) > .y:hover'`. Компилятор его не разбирает
-и не проверяет: это способ сказать «дальше я сам». Единственное, что он
-делает, — связывает с текущим элементом по тому же правилу: свой комбинатор
-уважается, без него подставляется `>`.
+**A ready-made selector** — a key with any non-identifier character — goes
+into CSS as written: `'h2.highlight'`, `'path.underscore'`, `':is(a, button)'`,
+`' .x:nth-child(2):not(:has(a)) > .y:hover'`. The compiler neither parses nor
+checks it: this is the way to say "I will take it from here". The only thing
+it does is tie it to the current element by the same rule: your own combinator
+is respected, and without one a `>` is inserted.
 
-В типах такой ключ виден как `Style`: значения свойств внутри проверяются,
-структура — нет. Чтобы типы его приняли, он должен начинаться с комбинатора,
-`.`, `:`, `[` или быть тегом — то есть попадать в один из шаблонов
-`SpecialKeys`. Произвольная строка вроде `'div.x span'` для типов остаётся
-неизвестным ключом и краснеет; пиши `' div.x span'` — и смысл тот же,
-и типы довольны.
+In the types such a key shows up as `Style`: property values inside are
+checked, structure is not. For the types to accept it, it must start with a
+combinator, `.`, `:`, `[`, or be a tag — that is, fall into one of the
+`SpecialKeys` patterns. An arbitrary string like `'div.x span'` stays an
+unknown key for the types and goes red; write `' div.x span'` and the meaning
+is the same while the types are happy.
 
-Осторожно с классами-тёзками тегов: `title`, `header`, `label` — это теги,
-и голый ключ прочтётся как элемент. Для класса нужна точка: `'.title'`
-(на текущем) или `' .title'` (потомок).
+Careful with classes that are namesakes of tags: `title`, `header`, `label`
+are tags, and a bare key will be read as an element. A class needs the dot:
+`'.title'` (on the current element) or `' .title'` (a descendant).
 
-## Корень
+## The root
 
-Экспорт **и есть** корневой узел — отдельной вершины с тегом корня нет:
+The export **is** the root node — there is no separate vertex carrying the
+root tag:
 
 ```ts
 export const Story = {
-  display: 'flex',        // свойства корня
-  urgent: { … },          // класс на корне
-  header: { h1: { … } },  // дети
+  display: 'flex',        // root properties
+  urgent: { … },          // a class on the root
+  header: { h1: { … } },  // children
 } satisfies StyleOf<Markup.Story>
 ```
 
-Тег корня компилятор знает из разметки и подставляет сам → `article.Story`.
-Повторять его в стиле незачем: это была избыточность, которая умела
-разъезжаться с разметкой и требовала отдельного красного. Утверждения нет —
-нечему быть неверным. Тег виден при наведении на `Markup.Story` (генератор
-ставит в скелет JSDoc `<article className="Story">` с путём к файлу).
+The compiler knows the root's tag from the markup and inserts it itself →
+`article.Story`. There is no point repeating it in the style: that was
+redundancy which could drift apart from the markup and needed red of its own.
+There is no assertion — so there is nothing to be wrong. The tag is visible on
+hover over `Markup.Story` (the generator puts a JSDoc
+`<article className="Story">` with the file path into the skeleton).
 
-**Какой элемент считается корнем.** Компилятор идёт по разметке сверху вниз
-и ищет уровень, на котором встречается класс-имя компонента. Всё, что выше
-найденного элемента — обёртки, провайдеры, чужие компоненты, — значения
-не имеет: **селекторы смотрят только вниз**, поэтому чужая разметка сверху
-нам не мешает.
+**Which element counts as the root.** The compiler walks the markup top to
+bottom looking for the level at which the class named after the component
+appears. Everything above the element it finds — wrappers, providers, other
+people's components — does not matter: **selectors only look down**, so
+someone else's markup above us is not in our way.
 
 ```tsx
-<SourcesProvider>            // не наше дело, что он рендерит
-  <section className="Serp">   // ← корень: section.Serp
+<SourcesProvider>            // none of our business what it renders
+  <section className="Serp">   // ← the root: section.Serp
 ```
 
-На уровне должен быть **ровно один** носитель класса. Два на одном уровне —
-корня нет, потому что какой из них начало дерева, знает только автор:
+The level must carry **exactly one** bearer of the class. Two on one level
+means there is no root, because which of them starts the tree is known only to
+the author:
 
 ```tsx
 <div>
-  <section className="Card" />   // два носителя на одном уровне —
-  <footer className="Card" />    // типизации не будет
+  <section className="Card" />   // two bearers on one level —
+  <footer className="Card" />    // there will be no typing
 </div>
 ```
 
-Носитель ниже корня не мешает: он уже внутри дерева.
+A bearer below the root is no obstacle: it is already inside the tree.
 
-**Тег в селекторе — там, где он обоснован.** Носитель единственный и тег его
-известен → `article.Story`. Иначе → `.Story`: по-прежнему верно, просто менее
-точно. Так бывает в трёх случаях:
+**A tag in the selector — where it is justified.** The bearer is the only one
+and its tag is known → `article.Story`. Otherwise → `.Story`: still correct,
+just less precise. That happens in three cases:
 
-- полиморфный корень (`href ? <a> : <button>`, оба с классом `Btn`) — ветки
-  одного места сливаются в один скелет, селектор `.Btn`;
-- тег приходит пропом (`as: Component = 'section'`) — дерево под ним известно
-  и проверяется, неизвестно только имя тега;
-- класс отдан чужому компоненту (`<Resizer className="Island">`). Здесь
-  неизвестно и дерево: сколько уровней своей разметки обёртка вставит между
-  классом и нашими детьми, знает только она. Гадать нельзя — это единственное
-  место, где пришлось бы смотреть вверх. Поэтому **корень объявляется
-  открытым**: селектор `.Island`, дерева нет, структурных претензий линтер
-  не предъявляет. Грамматика при этом обычная — тег остаётся прямым ребёнком,
-  класс остаётся на текущем элементе; значения свойств проверяются.
-  (Это не зона контента: там ключи описывают чужую разметку внутри, здесь —
-  свою, просто на неизвестной глубине.)
+- a polymorphic root (`href ? <a> : <button>`, both with the class `Btn`) —
+  the branches of one place merge into a single skeleton, and the selector
+  is `.Btn`;
+- the tag arrives as a prop (`as: Component = 'section'`) — the tree beneath
+  it is known and checked, only the tag name is not;
+- the class is handed to someone else's component (`<Resizer className="Island">`).
+  Here the tree is unknown too: how many levels of its own markup the wrapper
+  inserts between the class and our children is known only to it. Guessing is
+  not allowed — this is the single place where we would have to look up. So
+  **the root is declared open**: the selector is `.Island`, there is no tree,
+  and the linter makes no structural claims. The grammar stays ordinary though
+  — a tag is still a direct child, a class is still on the current element;
+  property values are checked.
+  (This is not a content zone: there the keys describe someone else's markup
+  inside, here they describe our own, just at an unknown depth.)
 
-Последний случай — не поражение, а выбор автора: если типизация нужна,
-достаточно перестать отдавать класс наружу
-(`<Resizer><section className="Island">…`), и она вернётся сама, без единой
-правки в компиляторе.
+The last case is not a defeat but the author's choice: if typing is wanted, it
+is enough to stop handing the class outside
+(`<Resizer><section className="Island">…`), and it comes back on its own,
+without a single change in the compiler.
 
-## Пути и сокращения
+## Paths and shortcuts
 
-Вложенность ключей — путь в дереве **собственной** разметки компонента.
-Компилятор разворачивает его в точный селектор с `>`.
-Промежуточные уровни можно опускать, если путь однозначен:
+Key nesting is a path in the tree of the component's **own** markup.
+The compiler unfolds it into an exact selector with `>`.
+Intermediate levels may be omitted if the path is unambiguous:
 
 ```ts
-ul: { a: {…} }   // разметка ul > li > a  →  селектор ul > li > a
+ul: { a: {…} }   // markup ul > li > a  →  selector ul > li > a
 ```
 
-Неоднозначное сокращение (несколько путей) — предупреждение «уточни путь»,
-и компилируются все совпадения. Несуществующий путь — тоже предупреждение:
-это утверждение о разметке, а не о CSS, и цена ошибки — мёртвое правило,
-а не поломка. Компилятор выпускает то, что написано (`> aside`), не пытаясь
-угадать глубину. Поиск путей не заходит за PascalCase-границы.
+An ambiguous shortcut (several paths) is a "make the path precise" warning,
+and all the matches are compiled. A non-existent path is a warning too: it is
+an assertion about the markup, not about CSS, and the price of the mistake is
+a dead rule, not a breakage. The compiler emits what is written (`> aside`)
+without trying to guess the depth. Path search does not cross PascalCase
+boundaries.
 
-Точность типов идёт по точному пути: на каждом шаге вложенности автодополнение
-знает детей текущего узла. Сокращённый прыжок — форма для удобства: точного
-типа за ним нет, дальше идёт **свободный узел** (как в зоне контента). Значит,
-структуру за прыжком разбирает линтер, а CSS-свойства остаются проверяемыми
-и автодополняемыми: имена держит линтер (красным), значения — tsc. Слой 1
-не теряется нигде — иначе прыжок молча отключал бы половину проверок.
+The precision of the types follows the exact path: at every step of nesting,
+autocomplete knows the children of the current node. A shortcut jump is a form
+for convenience: there is no exact type behind it, and further on comes a
+**free node** (as in a content zone). Which means the structure past a jump is
+handled by the linter, while CSS properties stay checkable and
+autocompletable: names are held by the linter (in red), values by tsc.
+Layer 1 is lost nowhere — otherwise a jump would silently switch off half the
+checks.
 
-То же за явным комбинатором (`'> x'`, `' .x'`, `'+ x'`): куда он ведёт, знает
-автор, а не скелет.
+The same goes past an explicit combinator (`'> x'`, `' .x'`, `'+ x'`): where
+it leads is known to the author, not to the skeleton.
 
-## Границы компонентов
+## Component boundaries
 
-**PascalCase — всегда элемент ниже, никогда не класс на текущем.** Компонент
-по определению живёт под тем, кто его поставил, поэтому ключ-граница ищется
-по скелету так же, как тег: использован здесь — прямой ребёнок (`> .Byline`),
-использован глубже — точная цепочка (`> main > .Byline`), не найден нигде —
-потомок (` .Byline`), потому что автор знает больше нас. Жёлтое в последнем
-случае даёт линтер.
+**PascalCase is always an element below, never a class on the current one.**
+A component by definition lives under whoever placed it, so a boundary key is
+looked up in the skeleton the same way a tag is: used here — a direct child
+(`> .Byline`), used deeper — the exact chain (`> main > .Byline`), not found
+anywhere — a descendant (` .Byline`), because the author knows more than we
+do. In the last case the linter gives yellow — yellow meaning a linter
+warning, as against tsc's red.
 
-Из этого следует полезное: место ключа в объекте не обязано повторять глубину.
-`Island: { Edition: {…} }` и `Island: { div: { section: { Edition: {…} } } }`
-дадут один и тот же верный селектор, если скелет знает, где стоит `Edition`;
-а если не знает (корень отдан чужому компоненту) — оба дадут потомка.
+Something useful follows from this: the key's place in the object does not
+have to repeat the depth. `Island: { Edition: {…} }` and
+`Island: { div: { section: { Edition: {…} } } }` will give one and the same
+correct selector if the skeleton knows where `Edition` stands; and if it does
+not (the root is handed to someone else's component) — both will give a
+descendant.
 
-PascalCase-ключ можно позиционировать (`marginTop`, `order`, grid-размещение),
-но нельзя заходить внутрь — внутренности принадлежат файлу самого компонента.
-Родитель, желающий изменить вид ребёнка, просит вариант через prop
-(`<Story compact>`), а вариант живёт в стилях ребёнка.
+A PascalCase key can be positioned (`marginTop`, `order`, grid placement), but
+you cannot go inside it — the innards belong to the component's own file.
+A parent that wants to change the look of a child asks for a variant through a
+prop (`<Story compact>`), and the variant lives in the child's styles.
 
-Заход внутрь — **красное**, а не жёлтое (спека сперва обещала жёлтое). Это
-единственное утверждение о разметке, где компилятор всё же категоричен, и вот
-почему: граница известна ему точно (класс на месте), а речь идёт не о «может
-не совпасть», а о том, кому принадлежит правило. К тому же выход есть и он
-честнее: правило о чужой разметке пишется `GlobalStyle`-экспортом, где автор
-прямо говорит «это про чужое». Так в боевом проекте позиционируется остров
-из этажа layout.
+Going inside is **red**, not yellow (the spec first promised yellow). This is
+the single assertion about markup where the compiler is categorical after all,
+and here is why: the boundary is known to it exactly (the class is right
+there), and the point is not "it might not match" but who the rule belongs to.
+Besides, there is a way out and it is more honest: a rule about someone else's
+markup is written as a `GlobalStyle` export, where the author says outright
+"this one is about someone else's". That is how the island is positioned from
+the layout floor in the field project.
 
-**Библиотечные компоненты с известным DOM-корнем.** Чужой компонент,
-рендерящий известный элемент (`<Link>` из react-router → `a`),
-объявляется в конфиге картой `renders: { Link: 'a' }`. Это декларация
-контракта библиотеки, а не исключение компилятора: скелет знает свою
-разметку сам, а чужую — со слов автора конфига. Такой компонент
-прозрачен-с-тегом: className и JSX-дети места использования считаются
-доставленными на объявленный элемент.
+**Library components with a known DOM root.** Someone else's component that
+renders a known element (`<Link>` from react-router → `a`) is declared in the
+config with the map `renders: { Link: 'a' }`. This is a declaration of the
+library's contract, not a compiler exception: the skeleton knows its own
+markup by itself, and someone else's from the words of the config's author.
+Such a component is transparent-with-a-tag: the className and the JSX children
+at the point of use are considered delivered onto the declared element.
 
-**Прозрачные субкомпоненты.** Компонент является границей стилей, только
-если его корень несёт одноимённый PascalCase-класс
-(`<article className="Story">`). Вспомогательный компонент без такого
-класса — в том числе возвращающий `Fragment` — прозрачен: это способ
-разбить большой компонент на части, а не единица стилей. Его разметка
-вклеивается в скелет владельца в точке использования и стилизуется как
-часть владельца; своей пары стилей и входа в `Markup` у него нет.
-JSX-дети, переданные прозрачной обёртке
-(`<SubWrapper><FullComponent/></SubWrapper>`), вклеиваются в её
-`{children}`-слот. Одноимённые элементы без классов при вклейке
-сливаются в один узел — CSS всё равно не различил бы их; чтобы
-стилизовать порознь, дай им классы.
+**Transparent subcomponents.** A component is a style boundary only if its
+root carries a PascalCase class of the same name
+(`<article className="Story">`). A helper component without such a class —
+including one that returns a `Fragment` — is transparent: it is a way to split
+a big component into parts, not a unit of styles. Its markup is pasted into
+the owner's skeleton at the point of use and is styled as part of the owner;
+it has no style pair of its own and no entry in `Markup`.
+JSX children passed to a transparent wrapper
+(`<SubWrapper><FullComponent/></SubWrapper>`) are pasted into its
+`{children}` slot. Same-named elements without classes merge into a single
+node when pasted — CSS would not have told them apart anyway; to style them
+separately, give them classes.
 
-## Состояния и варианты
+## States and variants
 
-Обычные классы: camelCase-ключ на нужном элементе (`compact`, `urgent`,
-`open`, `active`). Цепочка prop компонента ↔ класс в разметке ↔ ключ в стиле
-проверяется зрячим инструментом.
+Ordinary classes: a camelCase key on the element you need (`compact`,
+`urgent`, `open`, `active`). The chain component prop ↔ class in the markup ↔
+key in the style is checked by a seeing tool.
 
-Список классов элемента читается из `className` синтаксически — литералы,
-объектная форма `cl`/`clsx`, статические куски шаблона, один уровень
-косвенности через `const`:
+The list of an element's classes is read from `className` syntactically —
+literals, the object form of `cl`/`clsx`, static pieces of a template, one
+level of indirection through a `const`:
 
 ```tsx
 <article className={cl('Story', { urgent, archive })}>
 ```
 
-Здесь известны `Story`, `urgent`, `archive`: они пишутся голыми ключами,
-автодополняются, а опечатка (`argive`) — красная.
+Here `Story`, `urgent`, `archive` are known: they are written as bare keys,
+they autocomplete, and a typo (`argive`) is red.
 
-**Классы, которых компилятор не видит.** Если в `className` есть выражение,
-не сводимое к литералам, компилятор объявляет, что список классов **этого
-элемента** ему неизвестен, и класс-пространство узла открывается:
+**Classes the compiler does not see.** If `className` holds an expression that
+cannot be reduced to literals, the compiler declares that the list of classes
+of **this element** is unknown to it, and the node's class space opens up:
 
 ```tsx
-<div className={cl('Island', route)}>   // route — переменная
+<div className={cl('Island', route)}>   // route is a variable
 ```
 ```ts
 export const Island = {
-  search: { … },   // 🟢 ни точки, ни красного
+  search: { … },   // 🟢 no dot, no red
   news:   { … },
 }
 ```
 
-Это тот же механизм, что и зона контента, только по другой оси: там неизвестно
-поддерево, здесь — собственные классы. Слепота локальна: дети узла остаются
-строгими, соседние узлы — тоже. Цена — на открытом узле tsc не ловит опечатку
-в *имени* CSS-свойства (список свойств замкнут, поэтому её ловит линтер,
-и там это ошибка, а не предупреждение).
+This is the same mechanism as the content zone, only along a different axis:
+there the subtree is unknown, here it is the element's own classes. The
+blindness is local: the node's children stay strict, and so do its neighbours.
+The price is that on an open node tsc does not catch a typo in the *name* of a
+CSS property (the list of properties is closed, so it is the linter that
+catches it, and there it is an error, not a warning).
 
-## Слоты и зоны контента
+## Slots and content zones
 
-Это разные вещи, и валидацию они затрагивают по-разному.
+These are different things, and they affect validation differently.
 
-**Слот** — элемент, в который рендерятся `{children}`. Туда вкладывают
-чужие компоненты со своими границами и стилями: владельцу слота внутри
-стилизовать нечего, поэтому слот **не ослабляет валидацию вообще** —
-разметка владельца по-прежнему прочитана целиком, и ключ, которого в ней
-нет, получает обычное жёлтое (не особую свободу).
+**A slot** is an element that `{children}` render into. Other people's
+components, with their own boundaries and styles, are placed there: the slot's
+owner has nothing to style inside, so a slot **does not weaken validation at
+all** — the owner's markup is still read in full, and a key that is not in it
+gets the usual yellow (not some special freedom).
 
-**Зона контента** — элемент, чья внутренняя разметка принципиально
-неизвестна (markdown, CMS-HTML). Объявляется в разметке:
-`dangerouslySetInnerHTML` распознаётся сам, для рендереров — атрибут
-`data-content`:
+**A content zone** is an element whose internal markup is unknowable in
+principle (markdown, CMS HTML). It is declared in the markup:
+`dangerouslySetInnerHTML` is recognized by itself, and for renderers there is
+the `data-content` attribute:
 
 ```tsx
 <section className="prose" data-content>
@@ -294,40 +319,42 @@ export const Island = {
 </section>
 ```
 
-Внутри зоны ключи-селекторы не проверяются по скелету (скелета нет),
-но значения свойств проверяются по-прежнему. Зона локальна: строгость
-теряет только помеченный элемент и его поддерево, не компонент целиком.
+Inside a zone, selector keys are not checked against the skeleton (there is no
+skeleton), but property values are checked as before. The zone is local: only
+the marked element and its subtree lose strictness, not the whole component.
 
-Грамматика внутри зоны та же, что везде: тег — прямой ребёнок, класс —
-на текущем элементе. Разметка markdown известна автору лучше, чем нам,
-поэтому глубину он пишет сам — вложенностью (`blockquote: { p: {…} }`)
-или готовым селектором (`' .highlight'`).
+The grammar inside a zone is the same as everywhere: a tag is a direct child,
+a class is on the current element. The author knows markdown's markup better
+than we do, so the depth is written by hand — through nesting
+(`blockquote: { p: {…} }`) or with a ready-made selector (`' .highlight'`).
 
-## Справочники `$` и коллекции
+## `$` reference modules and collections
 
-Всё, что начинается с `$` — сгенерированный справочник (`$theme`, `$device`, …),
-доступный как ambient-глобал: **импорты в файлах стилей не пишутся**.
-Токен — обычная строка `'var(--theme-paper-bright)'`: работает значением,
-в шаблонной строке, в конкатенации; никакого `.var`.
-Значения всех режимов — в JSDoc сгенерированного модуля (видны при hover).
+Everything that starts with `$` is a generated reference module (`$theme`,
+`$device`, …), available as an ambient global: **no imports are written in
+style files**. A token is an ordinary string `'var(--theme-paper-bright)'`: it
+works as a value, in a template string, in concatenation; no `.var`.
+The values of every mode are in the JSDoc of the generated module (visible on
+hover).
 
-Источник справочников — **коллекции** (в Figma: variable collection
-с modes). Конфиг объявляет только режимы и их активации (`selector`,
-`media`, полная форма `on: [{…}]` — И внутри записи, ИЛИ между);
-значения лежат по одному модулю на режим — `tokens/<mode>.<collection>.ts`,
-формат обмена с Figma. Файлы токенов — чистые данные без импортов
-и подписей: конвертер может перезаписывать их целиком, согласованность
-проверяет линтер (первый режим — дефолт и канон структуры).
+The source of the reference modules is **collections** (in Figma: a variable
+collection with modes). The config declares only the modes and their
+activations (`selector`, `media`, the full form `on: [{…}]` — AND inside an
+entry, OR between entries); the values lie one module per mode —
+`tokens/<mode>.<collection>.ts`, the exchange format with Figma. Token files
+are pure data with no imports and no signatures: the converter may overwrite
+them wholesale, and consistency is checked by the linter (the first mode is
+the default and the canonical structure).
 
-Наследование режимов — **каскадом**: режим хранит и эмитит только диффы
-от родителя (по умолчанию — предыдущий режим, явный `inherits` для
-исключений). Коллекция с `colorScheme: true` — светло-тёмная ось:
-цвета эмитятся один раз через `light-dark()`, режимы — однострочники
-`color-scheme`, «auto» — нативное поведение, а не режим.
+Mode inheritance goes **by cascade**: a mode stores and emits only the diffs
+from its parent (by default the previous mode, with an explicit `inherits` for
+the exceptions). A collection with `colorScheme: true` is a light-dark axis:
+colours are emitted once through `light-dark()`, the modes are one-liners with
+`color-scheme`, and "auto" is native behaviour rather than a mode.
 
-## Типизация
+## Typing
 
-Каждый экспорт подписывается:
+Every export is signed:
 
 ```ts
 export const Story = {
@@ -335,164 +362,178 @@ export const Story = {
 } satisfies StyleOf<Markup.Story>
 ```
 
-(глобальные стили — `satisfies GlobalStyle`). Namespace `Markup` — скелеты
-разметки **в этой же нотации** (стиль без свойств), генерируются watcher'ом
-в `esm-styles-env.ts` вместе с объявлениями `$`-глобалов и типов.
-Файл окружения — целиком порождение генератора, руками не редактируется.
-(Именно `.ts`, а не `.d.ts`: под `skipLibCheck` в `.d.ts` молча гаснут все
-ошибки, и типы становятся `any`.)
+(global styles get `satisfies GlobalStyle`). The `Markup` namespace holds
+markup skeletons **in this very notation** (a style without properties);
+they are generated by the watcher into `esm-styles-env.ts` together with the
+declarations of the `$` globals and the types. The environment file is
+entirely the generator's offspring and is never edited by hand.
+(Specifically `.ts`, not `.d.ts`: under `skipLibCheck` every error in a `.d.ts`
+goes silently dark, and the types become `any`.)
 
-Узел скелета описывает только **себя и прямых детей**: свои классы, границы
-дочерних компонентов, дочерние элементы. Всё остальное — общий хвост:
-любой известный тег (для сокращённых путей) и спец-ключи. Перечислять всех
-потомков каждому узлу не нужно — это давало квадратичный рост файла окружения
-и без пользы, потому что сокращённые пути всё равно разбирает линтер.
+A skeleton node describes only **itself and its direct children**: its own
+classes, the boundaries of child components, its child elements. All the rest
+is a common tail: any known tag (for shortcut paths) and the special keys.
+There is no need to list every descendant on every node — that gave quadratic
+growth of the environment file and no benefit, because shortcut paths are
+handled by the linter anyway.
 
-Имя узла — путь неймспейсами (`Markup.Serp.ol.li`), так что тип в подсказке
-и в тексте ошибки читается как путь в разметке. Тега корня в пути нет —
-корень это и есть сам компонент.
+A node's name is a path in namespaces (`Markup.Serp.ol.li`), so the type in a
+hint and in the text of an error reads like a path in the markup. The root's
+tag is not in the path — the root is the component itself.
 
-Фрагменту, вынесенному в отдельный модуль, нужно назвать свой узел —
-и здесь работает то же сокращение, что и в стилях: если тег под компонентом
-один, полный путь не нужен (`Markup.Story.h1` вместо
-`Markup.Story.header.h1`). Неоднозначные теги не сокращаются: как и в стилях,
-путь придётся уточнить. Если сокращений не хватает — это обычно знак, что
-часть заслуживает собственного класса-имени, то есть своей пары.
+A fragment moved out into a separate module needs to name its node — and here
+the same shortening works as in the styles: if there is only one such tag
+under the component, the full path is not needed (`Markup.Story.h1` instead of
+`Markup.Story.header.h1`). Ambiguous tags are not shortened: as in the styles,
+the path will have to be made precise. If the shortenings are not enough, that
+is usually a sign that the part deserves a class-name of its own — that is,
+its own pair.
 
-## Диагностика
+## Diagnostics
 
-Линия одна: **красное — там, где компилятор всеведущ по построению** (это CSS:
-список свойств и типы значений замкнуты, «не знаю такого» действительно значит
-«такого нет»); **жёлтое — любое утверждение о разметке**, потому что оно всегда
-звучит «насколько я её увидел». Цена ошибки тоже разная: лишний ключ в стиле —
-мёртвое правило, а не поломка, и ядерная санкция за мусор неуместна.
+There is a single line: **red is where the compiler is omniscient by
+construction** (that is CSS: the list of properties and the types of values
+are closed, and "I do not know such a thing" really does mean "there is no
+such thing"); **yellow is any assertion about markup**, because it always
+sounds like "as far as I have seen it". The price of the mistake differs too:
+an extra key in a style is a dead rule, not a breakage, and a nuclear sanction
+for litter is out of place.
 
-| запись | что это | диагностика |
+| entry | what it is | diagnostics |
 |---|---|---|
-| `color: 'green'` | свойство | 🟢 значение по csstype |
-| `color: 5` | негодное значение | 🔴 |
-| `colr: 'green'` | нет такого свойства | 🔴, tsc предложит ближайшее |
-| `urgent: {…}` | класс из разметки | 🟢, автодополняется |
-| `outline: {…}` | класс-тёзка свойства | 🟢, 🟡 «канон — `'.outline'`» |
-| `aside: {…}` | тег вне известного пути | 🟢 у типов, 🟡 у линтера |
-| `aside: 'x'` | тег с примитивом | 🔴 |
-| `argive: {…}` | класс вне разметки, узел закрыт | 🔴 |
-| `search: {…}` | класс вне разметки, узел открыт | 🟢 |
+| `color: 'green'` | a property | 🟢 value by csstype |
+| `color: 5` | an unusable value | 🔴 |
+| `colr: 'green'` | no such property | 🔴, tsc will suggest the nearest one |
+| `urgent: {…}` | a class from the markup | 🟢, autocompletes |
+| `outline: {…}` | a class that is a namesake of a property | 🟢, 🟡 "the canon is `'.outline'`" |
+| `aside: {…}` | a tag outside the known path | 🟢 for the types, 🟡 for the linter |
+| `aside: 'x'` | a tag with a primitive | 🔴 |
+| `argive: {…}` | a class outside the markup, node closed | 🔴 |
+| `search: {…}` | a class outside the markup, node open | 🟢 |
 
-Остальное жёлтое (линтер): класс разметки без стиля; неоднозначный сокращённый
-путь; часть комма-ключа, которой нет в разметке; PascalCase-ключ, которого нет
-в этом поддереве (селектор скомпилируется, но, скорее всего, ни с чем
-не совпадёт); граница-компонент без единого стиля; несовпадение имени экспорта
-с именем компонента. Непокрытые **классы** линтер считает всегда, непокрытые
-**элементы** — только по `lint --all`: голый тег без стиля — норма, а не долг.
+The rest of the yellow (from the linter): a markup class with no style; an
+ambiguous shortcut path; a part of a comma key that is not in the markup; a
+PascalCase key that is not in this subtree (the selector will compile but will
+most likely match nothing); a boundary component without a single style; a
+mismatch between the export name and the component name. Uncovered **classes**
+are always counted by the linter, uncovered **elements** only under
+`lint --all`: a bare tag with no style is normal, not a debt.
 
-Отдельно: `_x` и `__x` — **ошибка** линтера, а не жёлтое. Это не утверждение
-о разметке, а синтаксис прошлой версии с обратным смыслом (см. «Грамматика»);
-молча скомпилировать его значит выпустить не тот селектор.
+Separately: `_x` and `__x` are a linter **error**, not yellow. This is not an
+assertion about markup but the syntax of a past version with the opposite
+meaning (see "Grammar of keys"); compiling it silently means emitting the
+wrong selector.
 
-Красное живёт в tsc и потому работает в любом редакторе и в CI без нашего
-участия. Жёлтое даёт `esm-styles lint`; он же держит красное за tsc там, где
-у ключа нет точного типа — на свободных и открытых узлах, за сокращённым
-прыжком, за явным комбинатором, в глобальных стилях. Там tsc не знает **имён**
-свойств (значения он проверяет и там), а список свойств замкнут — значит,
-сомнений нет и это ошибка сборки, а не предупреждение.
+Red lives in tsc and therefore works in any editor and in CI without our
+involvement. Yellow is given by `esm-styles lint`; the same linter also holds
+red on tsc's behalf where a key has no exact type — on free and open nodes,
+past a shortcut jump, past an explicit combinator, in global styles. There tsc
+does not know the **names** of properties (it does check the values even
+there), and the list of properties is closed — so there is no doubt, and it is
+a build error, not a warning.
 
-В редакторе жёлтое показывает плагин языковой службы (`esm-styles/plugin`
-в `plugins` у tsconfig): тот же линтер, только читает не диск, а буферы
-редактора, поэтому подчёркивание не ждёт сохранения. Утверждение о разметке
-не становится от этого строже — просто видно сразу.
+In the editor, yellow is shown by the language service plugin
+(`esm-styles/plugin` under `plugins` in tsconfig): the same linter, only it
+reads the editor's buffers rather than the disk, so the underline does not
+wait for a save. An assertion about markup does not become any stricter for
+that — it is just visible at once.
 
-## At-правила и запятые
+## At-rules and commas
 
-- `'@keyframes имя'` и `'@property --имя'` — на корне экспорта (или в
-  глобальных стилях). Кадры типизированы как обычные свойства;
-  `initialValue` → `initial-value`, `syntax` можно писать без кавычек —
-  компилятор процитирует сам.
-- `'@supports (…)'`, `'@container (…)'`, `'@media (…)'` и конфигные
-  шорткаты (`'@mobile'`, `'@dark'`) — на любом узле, оборачивают его
-  правила. Шорткат из конфига может разворачиваться и в at-правило,
-  и в селектор-предок (тема классом на `html`).
-- Ключ с запятыми — картезиана: `{ 'main, aside': { 'a, button': … } }`
-  даёт все комбинации; каждая часть разрешается по скелету независимо.
-  Работает и внутри компонентов: типы принимают комма-ключ по образцу
-  `` `${string},${string}` `` и проверяют значения против union допустимых
-  узлов, а состав частей (опечатки, несуществующие элементы) проверяет
-  линтер — жёлтым.
-- Значения — как написаны: числа не получают магический `px`,
-  `content` не цитируется автоматически. Единственное исключение —
-  пустая строка: `content: ''` очевидно означает `content: ""`
-  и заворачивается в кавычки. Явность важнее краткости.
+- `'@keyframes name'` and `'@property --name'` go on the export's root (or in
+  global styles). Keyframes are typed like ordinary properties;
+  `initialValue` → `initial-value`, and `syntax` may be written without
+  quotes — the compiler will quote it itself.
+- `'@supports (…)'`, `'@container (…)'`, `'@media (…)'` and the config
+  shortcuts (`'@mobile'`, `'@dark'`) go on any node and wrap its rules.
+  A shortcut from the config can unfold into either an at-rule or an ancestor
+  selector (a theme as a class on `html`).
+- A key with commas is a Cartesian product: `{ 'main, aside': { 'a, button': … } }`
+  gives all the combinations; each part is resolved against the skeleton
+  independently. It works inside components too: the types accept a comma key
+  by the pattern `` `${string},${string}` `` and check the values against the
+  union of allowed nodes, while the composition of the parts (typos,
+  non-existent elements) is checked by the linter — in yellow.
+- Values are as written: numbers do not get a magic `px`, and `content` is not
+  quoted automatically. The only exception is the empty string: `content: ''`
+  obviously means `content: ""` and gets wrapped in quotes. Explicitness beats
+  brevity.
 
-## Этажи (floors)
+## Floors
 
-Каскад организуется этажами, как в v1, но комплектование меняется:
-этаж — не entry-файл с ручными импортами (их в v2 нет), а декларативная
-группа, разрешаемая тем же резолвером, что находит пары:
+The cascade is organized in floors, as in v1, but the way they are assembled
+changes: a floor is not an entry file with manual imports (there are none in
+v2) but a declarative group, resolved by the same resolver that finds pairs:
 
 ```js
 floors: [
-  { name: 'global', include: 'global.styles.ts' },  // одиночный модуль
+  { name: 'global', include: 'global.styles.ts' },  // a single module
   { name: 'layout', include: 'layout.styles.ts' },
   { name: 'components', include: 'components/**' },
   { name: 'pages', include: 'pages/**' },
 ]
 ```
 
-- `include` без масок — префикс (`'island/'` берёт всё поддерево);
-  с масками точнее, и это нужно, когда этажи вложены друг в друга:
-  `'island/*'` — только свой уровень, `'island/desktop/**'` — поддерево.
-- Содержимое этажа — все экспорты всех пар группы. Коллизия имён
-  экспортов внутри этажа — ошибка.
-- Каждый этаж по умолчанию оборачивается в `@layer` со своим именем;
-  порядок этажей = порядок каскада. `outputPath` уносит этаж в отдельную
-  папку мимо главного файла (доставка по условию — забота приложения),
-  `minify` сжимает, `importFloors` управляет составом главного CSS
-  (по умолчанию — те этажи, чья копия лежит рядом с ним).
-- Порядок файлов внутри этажа не имеет значения: границы компонентов
-  запрещают взаимные переопределения по построению.
+- `include` without wildcards is a prefix (`'island/'` takes the whole
+  subtree); with wildcards it is more precise, and that is needed when floors
+  are nested inside one another: `'island/*'` is its own level only,
+  `'island/desktop/**'` is the subtree.
+- A floor's contents are all the exports of all the pairs in the group.
+  A collision of export names within a floor is an error.
+- Every floor is by default wrapped in an `@layer` of its own name; the order
+  of floors is the order of the cascade. `outputPath` carries a floor off into
+  a separate folder, past the main file (conditional delivery is the
+  application's concern), `minify` compresses it, and `importFloors` controls
+  the composition of the main CSS (by default, those floors whose copy lies
+  next to it).
+- The order of files within a floor does not matter: component boundaries
+  forbid mutual overrides by construction.
 
-**Куда попадает CSS — дело конфига; как он подключается — дело приложения.**
-Этаж перечисляет свои точки выпуска, и их может быть несколько: один и тот
-же слой кладётся, например, сжатым в `public` (отдаётся условным `<link>`)
-и читаемым рядом с главным файлом (импортируется из кода):
+**Where the CSS lands is the config's business; how it is hooked up is the
+application's.** A floor lists its output points, and there may be several:
+the same layer is put, say, minified into `public` (served by a conditional
+`<link>`) and readable next to the main file (imported from the code):
 
 ```js
 { name: 'island-desktop', include: 'island/desktop/**',
   outputs: [{ path: 'public', minify: true }, {}] }
 ```
 
-Главный файл собирает те копии, что лежат рядом с ним (или ровно те,
-что перечислены в `importFloors`), — но **порядок слоёв объявляет для всех
-этажей**, включая доставляемые отдельно. Это важно: приоритет `@layer`
-задаётся первым объявлением, и без него слой из отдельного `<link>` встанет
-в каскад по порядку загрузки, а не по задуманному месту.
+The main file collects those copies that lie next to it (or exactly those
+listed in `importFloors`) — but it **declares the layer order for all
+floors**, including the ones delivered separately. This matters: `@layer`
+priority is set by the first declaration, and without it a layer coming from a
+separate `<link>` will take its place in the cascade by load order rather than
+where it was meant to be.
 
-`timestamp` выпускает модуль с числом, которое меняется **только вместе
-с выпущенным CSS**. Приложение подставляет его в `?v=` у файлов, которые
-отдаёт само: без этого браузер держит старую версию по тому же адресу,
-а обновлять метку на каждый прогон — впустую ломать кэш.
+`timestamp` emits a module with a number that changes **only together with the
+emitted CSS**. The application substitutes it into the `?v=` of the files it
+serves itself: without this the browser holds on to the old version at the
+same address, and updating the stamp on every run means busting the cache for
+nothing.
 
-Дальше мы не лезем: conditional `<link>` по userAgent, `import './x.css'`
-в маршруте, разные наборы для разных страниц — всё это приложение решает
-само. Рабочие схемы для Vite/React Router и Next стоит держать в примерах,
-а не в компиляторе.
-- Позиционирование ребёнка родителем живёт этажом выше ребёнка
-  (pages после components) и выигрывает каскадом, а не специфичностью.
+Further than that we do not go: a conditional `<link>` by userAgent,
+`import './x.css'` in a route, different sets for different pages — the
+application decides all of it on its own. Working schemes for Vite/React
+Router and Next are worth keeping in the examples rather than in the compiler.
+- Positioning a child by its parent lives a floor above the child (pages after
+  components) and wins by cascade, not by specificity.
 
-## Импорты в файлах стилей
+## Imports in style files
 
-`$`-справочники импортировать не нужно — среда исполнения даёт их сама.
-А вот обычные помощники (`rem`, фрагменты, константы) импортируются как
-обычно, и здесь есть тонкость, которая стоит объяснения.
+The `$` reference modules need no importing — the runtime environment provides
+them itself. Ordinary helpers (`rem`, fragments, constants), on the other
+hand, are imported as usual, and there is a subtlety here that is worth
+explaining.
 
-Модули стилей **исполняет Node**: сборщик их импортирует, чтобы получить
-объекты. Поэтому `paths` из `tsconfig.json` не работают — их знает только
-TypeScript, а Node про них не слышал и отвечает
-`Cannot find package '@/rem.ts'`. Настроить алиас пришлось бы трижды:
-в tsconfig (для красного), в сборщике приложения (для кода) и в Node
-(для нас).
+Style modules **are executed by Node**: the bundler imports them in order to
+get the objects. So `paths` from `tsconfig.json` do not work — only TypeScript
+knows about them, Node has never heard of them and answers
+`Cannot find package '@/rem.ts'`. Setting up an alias would take three places:
+in tsconfig (for the red), in the application's bundler (for the code) and in
+Node (for us).
 
-Механизм, который понимают все трое сразу, — **subpath imports** из
+The mechanism all three understand at once is **subpath imports** from
 package.json:
 
 ```json
@@ -503,15 +544,16 @@ package.json:
 import rem from '#styles/rem.ts'
 ```
 
-Node резолвит `#`-импорты сам, TypeScript читает ту же карту, сборщики —
-тоже. Одно объявление вместо трёх, и никакой поддержки алиасов в самом
-esm-styles: платформа это уже умеет.
+Node resolves `#` imports itself, TypeScript reads the same map, and so do
+bundlers. One declaration instead of three, and no alias support inside
+esm-styles at all: the platform can already do this.
 
-## Расположение файлов
+## File layout
 
-Нотация не зависит от расположения. Пару определяет резолвер по конвенциям
-из конфига — `components/story.tsx + styles/story.styles.ts`,
-`components/story/index.tsx + styles/story/index.styles.ts`, co-location —
-и по совпадению имени экспорта (`Story` ↔ `export const Story` ↔ `Markup.Story`).
-Многофайловые компоненты допустимы: экстрактор скелета и так ходит
-по импортам, чтобы распознавать границы компонентов.
+The notation does not depend on layout. A pair is determined by the resolver
+from the conventions in the config — `components/story.tsx +
+styles/story.styles.ts`, `components/story/index.tsx +
+styles/story/index.styles.ts`, co-location — and by the matching export name
+(`Story` ↔ `export const Story` ↔ `Markup.Story`).
+Multi-file components are allowed: the skeleton extractor walks the imports
+anyway, in order to recognize component boundaries.
