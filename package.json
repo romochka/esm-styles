@@ -21,6 +21,8 @@
     "watch": "node watch.js",
     "check:v2": "tsc -p v2",
     "plugin:v2": "node v2/src/build-plugin.ts",
+    "dist:v2": "npm run build --prefix v2",
+    "pack:v2": "npm pack --pack-destination . --prefix v2",
     "build:v2": "node v2/src/cli.ts build v2/dream/esm-styles.config.ts",
     "gen:v2": "node v2/src/cli.ts gen v2/dream/esm-styles.config.ts",
     "lint:v2": "node v2/src/cli.ts lint v2/dream/esm-styles.config.ts",

@@ -7,20 +7,20 @@
     "node": ">=23.6"
   },
   "bin": {
-    "esm-styles": "src/cli.ts"
+    "esm-styles": "./dist/cli.js"
   },
   "exports": {
     ".": {
-      "types": "./src/types.ts",
-      "default": "./src/types.ts"
+      "types": "./dist/types.d.ts",
+      "default": "./dist/types.js"
     },
     "./api": {
-      "types": "./src/index.ts",
-      "default": "./src/index.ts"
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
     },
     "./cl": {
-      "types": "./src/cl.ts",
-      "default": "./src/cl.ts"
+      "types": "./dist/cl.d.ts",
+      "default": "./dist/cl.js"
     },
     "./plugin": {
       "default": "./plugin/index.js"
@@ -31,5 +31,15 @@
     "csstype": "^3.2.3",
     "esbuild": "^0.28.1",
     "typescript": "^5.8.3"
+  },
+  "files": [
+    "dist",
+    "plugin",
+    "NOTATION.md"
+  ],
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && node src/build-plugin.ts",
+    "prepare": "rm -rf dist && tsc -p tsconfig.build.json && node src/build-plugin.ts",
+    "prepack": "rm -rf dist && tsc -p tsconfig.build.json && node src/build-plugin.ts"
   }
 }

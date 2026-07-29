@@ -220,10 +220,14 @@ declare namespace Markup {
   type AnyTag<Own extends string = never> = Partial<
     Record<Exclude<TagName, Own>, Free>
   >
-  /** '@шорткаты' из конфига — автодополняются, опечатка краснеет. */
-  type Shortcuts<S> = { ${
-    shortcuts.map((s) => `'${s}'?: S`).join('; ') || '[k: never]: S'
-  } }
+  /** '@шорткаты' из конфига — автодополняются, опечатка краснеет.
+   *  Шорткатов нет — Record<never, S>: пустой набор ключей, но параметр
+   *  использован (index-сигнатура с never незаконна, TS1268). */
+  type Shortcuts<S> = ${
+    shortcuts.length
+      ? `{ ${shortcuts.map((s) => `'${s}'?: S`).join('; ')} }`
+      : 'Record<never, S>'
+  }
   /** Общая часть каждого узла; собственные ключи узел объявляет сам,
    *  и объявленный член перекрывает одноимённый из общей части. */
   type Node<S, Own extends string = never> =
