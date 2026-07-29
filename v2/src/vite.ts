@@ -115,7 +115,7 @@ export const esmStyles = (options: EsmStylesViteOptions = {}) => {
           // случается и от правки разметки, которая CSS не трогает
           if (cssChanged && options.reload !== false && watcher) {
             server.ws.send({ type: 'full-reload' })
-            say('перезагрузка страницы (CSS обновился)')
+            say('reloading the page (the CSS changed)')
           }
         },
         onError: (error, reason) => {
@@ -125,7 +125,7 @@ export const esmStyles = (options: EsmStylesViteOptions = {}) => {
           })
         },
       })
-      say(`слежу за ${path.relative(process.cwd(), watcher.appRoot) || '.'}`)
+      say(`watching ${path.relative(process.cwd(), watcher.appRoot) || '.'}`)
       server.httpServer?.once('close', () => watcher?.close())
     },
 

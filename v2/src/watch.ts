@@ -18,7 +18,7 @@ import { loadConfig } from './config.ts'
 import { buildOnce, type BuildResult } from './run.ts'
 
 export type WatchEvent = BuildResult & {
-  /** что заставило пересобрать: имя файла или 'старт' */
+  /** что заставило пересобрать: имя файла или 'start' */
   reason: string
   ms: number
 }
@@ -62,7 +62,7 @@ export const watchProject = async (opts: WatchOptions = {}): Promise<Watcher> =>
     }
   }
 
-  if (opts.initialBuild !== false) await run('старт')
+  if (opts.initialBuild !== false) await run('start')
 
   let timer: ReturnType<typeof setTimeout> | undefined
   const trigger = (reason: string): void => {

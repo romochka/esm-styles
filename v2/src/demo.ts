@@ -112,5 +112,5 @@ for (const src of imageSrcs) {
 }
 
 console.log(
-  `demo: ${Object.keys(pages).join(', ')}; заглушек: ${imageSrcs.size}`
+  `demo: ${Object.keys(pages).join(', ')}; placeholders: ${imageSrcs.size}`
 )

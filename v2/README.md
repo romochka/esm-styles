@@ -1,8 +1,8 @@
 # esm-styles v2
 
-Зрячий CSS-компилятор. Пара `компонент.tsx` + `компонент.styles.ts` —
-неделимая единица: компилятор читает разметку компонента и из неё строит
-точные селекторы, типы и диагностику.
+A seeing CSS compiler. The pair `component.tsx` + `component.styles.ts` is
+an indivisible unit: the compiler reads the component's markup and builds
+precise selectors, types and diagnostics out of it.
 
 ```ts
 // card.tsx
@@ -28,35 +28,37 @@ article.Card.urgent { color: var(--theme-accent) }
 article.Card > header > h1 { font-size: 2rem }
 ```
 
-Ключ решается значением: примитив — CSS-свойство, объект — структура.
-Тег — прямой ребёнок, camelCase — класс на текущем элементе, PascalCase —
-граница дочернего компонента. Полная нотация с обоснованиями — в
-[NOTATION.md](./NOTATION.md).
+A key is decided by its value: a primitive is a CSS property, an object is
+structure. A tag is a direct child, camelCase is a class on the current
+element, PascalCase is the boundary of a child component. The full notation
+with its rationale is in [NOTATION.md](./NOTATION.md).
 
-## Установка
+Русская версия — [README.ru.md](./README.ru.md).
+
+## Installation
 
 ```sh
 npm i -D esm-styles@next
 ```
 
-Нужен Node 23.6+: компилятор исполняет `.ts` напрямую — и свой конфиг,
-и модули стилей.
+Node 23.6+ is required: the compiler executes `.ts` directly — both its own
+config and the style modules.
 
-## Команды
+## Commands
 
 ```sh
-esm-styles build [конфиг]    # всё разом: справочники, типы, CSS, диагностика
-esm-styles watch [конфиг]    # то же непрерывно
-esm-styles gen   [конфиг]    # только справочники и esm-styles-env.ts
-esm-styles css   [конфиг]    # только CSS по этажам
-esm-styles lint  [конфиг]    # только жёлтое (--all — и слабые сигналы)
-esm-styles migrate <из>      # v1 .styles.mjs → v2 .styles.ts
+esm-styles build [config]    # everything at once: reference modules, types, CSS, diagnostics
+esm-styles watch [config]    # the same, continuously
+esm-styles gen   [config]    # only the reference modules and esm-styles-env.ts
+esm-styles css   [config]    # only the CSS, floor by floor
+esm-styles lint  [config]    # only the warnings (--all — the weak signals too)
+esm-styles migrate <from>    # v1 .styles.mjs → v2 .styles.ts
 ```
 
 ## Vite
 
-Плагин держит компилятор внутри dev-сервера — второй процесс с `watch`
-не нужен — и перезагружает страницу, когда CSS изменился:
+The plugin keeps the compiler inside the dev server — no second process
+with `watch` is needed — and reloads the page when the CSS has changed:
 
 ```ts
 import { defineConfig } from 'vite'
@@ -65,15 +67,15 @@ import { esmStyles } from 'esm-styles/vite'
 export default defineConfig({ plugins: [esmStyles()] })
 ```
 
-Перезагрузка нужна ровно для тех этажей, что уходят в `public`: Vite
-за public для HMR не следит. Этажи, которые страница импортирует как
-модули, Vite обновляет сам, без перезагрузки. Правка разметки, не меняющая
-CSS, страницу не трогает вовсе.
+The reload is needed for exactly those floors that go into `public`: Vite
+does not watch public for HMR. Floors that the page imports as modules are
+updated by Vite itself, without a reload. A markup edit that does not change
+the CSS does not touch the page at all.
 
-## Диагностика в редакторе
+## Diagnostics in the editor
 
-Плагин языковой службы показывает жёлтое по мере набора и красит ключи
-по смыслу — свойство, тег, класс, граница компонента:
+The language service plugin shows warnings as you type and colors keys by
+their meaning — property, tag, class, component boundary:
 
 ```json
 {
@@ -83,13 +85,13 @@ CSS, страницу не трогает вовсе.
 }
 ```
 
-Редактор должен запускать **TypeScript проекта**: плагины ищутся рядом
-с запущенным tsserver'ом, а встроенный в редактор до `node_modules` проекта
-не дотягивается. В VSCode — «TypeScript: Select TypeScript Version» →
-«Use Workspace Version».
+The editor must run the **project's TypeScript**: plugins are looked up next
+to the running tsserver, and the one bundled with the editor does not reach
+the project's `node_modules`. In VSCode: "TypeScript: Select TypeScript
+Version" → "Use Workspace Version".
 
-## Статус
+## Status
 
-Альфа. Нотация зафиксирована и проверена на боевом проекте, но публичный
-API ещё может двигаться. Ставится по тегу `next`; `latest` пока указывает
-на v1 (`0.4.x`), несовместимую с этой версией.
+Alpha. The notation is settled and proven on a production project, but the
+public API may still move. It is installed under the `next` tag; `latest`
+still points at v1 (`0.4.x`), which is incompatible with this version.

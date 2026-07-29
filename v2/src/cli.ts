@@ -43,13 +43,13 @@ const gen = async (): Promise<void> => {
   const project = loadProject(config.appRoot, config.renders)
   const env = emitEnv(project, config)
   console.log(
-    `справочники${refsChanged ? '' : ' (без изменений)'}: ${env.refModules.join(', ')}; ` +
-      `esm-styles-env.ts${env.changed ? '' : ' (без изменений)'}: ` +
-      `${project.styled.length} скелетов (${project.styled
+    `reference modules${refsChanged ? '' : ' (unchanged)'}: ${env.refModules.join(', ')}; ` +
+      `esm-styles-env.ts${env.changed ? '' : ' (unchanged)'}: ` +
+      `${project.styled.length} skeletons (${project.styled
         .map((c) => c.name)
         .join(', ')})` +
       (project.transparent.length
-        ? `, прозрачные: ${project.transparent.map((c) => c.name).join(', ')}`
+        ? `, transparent: ${project.transparent.map((c) => c.name).join(', ')}`
         : '')
   )
 }
@@ -87,11 +87,11 @@ const watchMode = async (): Promise<void> => {
       console.log(formatWarnings(warnings))
     },
     onError: (error, reason) => {
-      console.error(`\n[${time()}] ${reason} → ошибка:`, error)
+      console.error(`\n[${time()}] ${reason} → error:`, error)
     },
   })
   console.log(
-    `watcher: слежу за ${path.relative(process.cwd(), watcher.appRoot) || '.'}`
+    `watcher: watching ${path.relative(process.cwd(), watcher.appRoot) || '.'}`
   )
 }
 
@@ -99,7 +99,7 @@ const migrate = async (): Promise<void> => {
   const fromDir = positional[0] && path.resolve(positional[0])
   if (!fromDir || !fs.existsSync(fromDir)) {
     throw new Error(
-      'esm-styles migrate <папка-с-v1-стилями> [config] [--into <подпапка>]'
+      'esm-styles migrate <folder-with-v1-styles> [config] [--into <subfolder>]'
     )
   }
   // v1-этаж обычно ложится в свою подпапку стилей: без этого дерево
@@ -124,7 +124,7 @@ const migrate = async (): Promise<void> => {
       rel.replace(/\.styles\.mjs$/, '.styles.ts')
     )
     if (fs.existsSync(target)) {
-      allNotes.push(`${rel} — пропущен: ${path.relative(process.cwd(), target)} уже существует`)
+      allNotes.push(`${rel} — skipped: ${path.relative(process.cwd(), target)} already exists`)
       continue
     }
     const source = fs.readFileSync(path.join(fromDir, rel), 'utf8')
@@ -144,7 +144,7 @@ const migrate = async (): Promise<void> => {
         if (parent === dir) break
         dir = parent
       }
-      notes = [...notes, `${rel} — импорт ${spec} не разрешён — руками`]
+      notes = [...notes, `${rel} — the import ${spec} could not be resolved — do it by hand`]
       return original
     })
 
@@ -160,14 +160,14 @@ const migrate = async (): Promise<void> => {
     allNotes.push(...notes)
   }
 
-  console.log(`мигрировано: ${written} из ${sources.length}`)
+  console.log(`migrated: ${written} of ${sources.length}`)
   if (allNotes.length) {
-    console.log(`\nруками (${allNotes.length}):`)
+    console.log(`\nby hand (${allNotes.length}):`)
     for (const n of allNotes) console.log(`  ${n}`)
   }
   console.log(
-    '\nдальше: прогони форматтер, затем esm-styles build — красное у tsc' +
-      ' и жёлтое у линтера = план ручной доводки'
+    '\nnext: run the formatter, then esm-styles build — red from tsc' +
+      ' and warnings from the linter are your manual finishing plan'
   )
 }
 
@@ -183,8 +183,8 @@ const commands: Record<string, () => Promise<void>> = {
 const run = commands[command]
 if (!run) {
   console.error(
-    `неизвестная команда «${command}»\n` +
-      `команды: build | watch | gen | css | lint — [путь/к/esm-styles.config.ts]`
+    `unknown command "${command}"\n` +
+      `commands: build | watch | gen | css | lint — [path/to/esm-styles.config.ts]`
   )
   process.exit(1)
 }

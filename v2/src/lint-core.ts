@@ -40,15 +40,6 @@ export type Warning = {
   severity?: 'warning' | 'error'
 }
 
-const plural = (n: number, one: string, few: string, many: string): string => {
-  const mod100 = n % 100
-  if (mod100 >= 11 && mod100 <= 14) return many
-  const mod10 = n % 10
-  if (mod10 === 1) return one
-  if (mod10 >= 2 && mod10 <= 4) return few
-  return many
-}
-
 /** Имя, законное как CSS-свойство: csstype, вендорный префикс, переменная. */
 const isCssPropertyName = (key: string): boolean =>
   key.startsWith('--') || /^[A-Z]/.test(key) || cssPropertyNames.has(key)
@@ -354,8 +345,8 @@ export const lintProject = (
               warn(
                 file,
                 prop.name,
-                `${component}: нет CSS-свойства «${key}» ` +
-                  `(узел без точного типа — tsc здесь молчит)`,
+                `${component}: there is no CSS property "${key}" ` +
+                  `(node without a precise type — tsc stays silent here)`,
                 'error'
               )
             }
@@ -389,8 +380,8 @@ export const lintProject = (
         warn(
           file,
           prop.name,
-          `${component}: «${key}» — нотация v1; в v2 сдвиг вниз выражается ` +
-            `вложенностью, а класс пишется своим именем`,
+          `${component}: "${key}" is v1 notation; in v2 going down is expressed ` +
+            `by nesting, and a class is written under its own name`,
           'error'
         )
         continue
@@ -424,9 +415,9 @@ export const lintProject = (
           warn(
             file,
             prop.name,
-            `${component}: «${key}» — класс-тёзка ` +
-              `${htmlTags.has(key) ? 'тега' : 'CSS-свойства'}; ` +
-              `канон — «'.${key}'», иначе читается двусмысленно`
+            `${component}: "${key}" is a class that shares its name with ` +
+              `${htmlTags.has(key) ? 'a tag' : 'a CSS property'}; ` +
+              `the canonical form is "'.${key}'", otherwise it reads ambiguously`
           )
         }
         walkStyle(value, node, nodePath, component, file, loose)
@@ -466,8 +457,8 @@ export const lintProject = (
             warn(
               file,
               prop.name,
-              `${component}: в «${key}» часть «${part}» не найдена ` +
-                `в разметке (типы комма-ключи не проверяют — это ко мне)`
+              `${component}: in "${key}" the part "${part}" is not found ` +
+                `in the markup (types do not check comma keys — that is on me)`
             )
             continue
           }
@@ -475,10 +466,10 @@ export const lintProject = (
             warn(
               file,
               prop.name,
-              `${component}: неоднозначный путь «${part}» в «${key}» — ` +
-                `совпадает с ${partMatches
+              `${component}: ambiguous path "${part}" in "${key}" — ` +
+                `it matches ${partMatches
                   .map((m) => m.path.join(' > '))
-                  .join(' и с ')}; уточни промежуточным тегом`
+                  .join(' and ')}; disambiguate with an intermediate tag`
             )
           }
           for (const m of partMatches) {
@@ -497,9 +488,9 @@ export const lintProject = (
           warn(
             file,
             prop.name,
-            `${component}: компонента «${key}» нет в разметке ` +
-              `${nodePath.join(' > ')} — правило скомпилируется потомковым ` +
-              `селектором и, скорее всего, ни с чем не совпадёт`
+            `${component}: the component "${key}" is not in the markup of ` +
+              `${nodePath.join(' > ')} — the rule will compile as a descendant ` +
+              `selector and will most likely match nothing`
           )
         }
         continue
@@ -518,9 +509,9 @@ export const lintProject = (
         warn(
           file,
           prop.name,
-          `${component}: неоднозначный путь «${key}» — совпадает с ${matches
+          `${component}: ambiguous path "${key}" — it matches ${matches
             .map((m) => m.path.join(' > '))
-            .join(' и с ')}; уточни промежуточным тегом`
+            .join(' and ')}; disambiguate with an intermediate tag`
         )
       }
       if (matches.length) mark(prop.name, 'tag')
@@ -541,9 +532,9 @@ export const lintProject = (
           warn(
             file,
             prop.name,
-            `${component}: «${key}» не найден в разметке ` +
-              `${nodePath.join(' > ')} — правило скомпилируется прямым ` +
-              `ребёнком и, скорее всего, ни с чем не совпадёт`
+            `${component}: "${key}" is not in the markup of ` +
+              `${nodePath.join(' > ')} — the rule will compile as a direct ` +
+              `child and will most likely match nothing`
           )
         } else if (node.openClasses) {
           // класс, которого мы не видим: элемент тот же, поэтому идём внутрь
@@ -635,8 +626,8 @@ export const lintProject = (
           warn(
             abs,
             decl.name,
-            `экспорт «${decl.name.text}» стилизует ${componentName} — ` +
-              `имена должны совпадать`
+            `the export "${decl.name.text}" styles ${componentName} — ` +
+              `the names must match`
           )
         }
 
@@ -687,15 +678,12 @@ export const lintProject = (
           warn(
             abs,
             decl.name,
-            `${componentName}: не стилизованы: ${shown.join(', ')}` +
-              (rest ? ` и ещё ${rest}` : '') +
+            `${componentName}: unstyled: ${shown.join(', ')}` +
+              (rest ? ` and ${rest} more` : '') +
               (!opts.all && missingNodes.length
-                ? `; плюс ${missingNodes.length} ${plural(
-                    missingNodes.length,
-                    'элемент',
-                    'элемента',
-                    'элементов'
-                  )} без правил (это норма — смотреть по «lint --all»)`
+                ? `; plus ${missingNodes.length} ${
+                    missingNodes.length === 1 ? 'element' : 'elements'
+                  } without rules (that is normal — see them with "lint --all")`
                 : '')
           )
         }
@@ -714,7 +702,7 @@ export const lintProject = (
         col: 1,
         start: 0,
         length: 0,
-        message: `${component.name}: компонент-граница без единого стиля`,
+        message: `${component.name}: boundary component without a single style`,
       })
     }
   }
@@ -723,19 +711,19 @@ export const lintProject = (
 }
 
 export const formatWarnings = (warnings: Warning[]): string => {
-  if (!warnings.length) return 'линтер: жёлтого нет'
+  if (!warnings.length) return 'lint: no warnings'
   const errors = warnings.filter((w) => w.severity === 'error').length
   const counts = [
-    errors ? `ошибок — ${errors}` : '',
-    warnings.length - errors ? `предупреждений — ${warnings.length - errors}` : '',
+    errors ? `errors — ${errors}` : '',
+    warnings.length - errors ? `warnings — ${warnings.length - errors}` : '',
   ].filter(Boolean)
   return (
     warnings
       .map(
         (w) =>
           `${w.file}:${w.line}:${w.col} — ` +
-          `${w.severity === 'error' ? 'ошибка: ' : ''}${w.message}`
+          `${w.severity === 'error' ? 'error: ' : ''}${w.message}`
       )
-      .join('\n') + `\n\nлинтер: ${counts.join(', ')}`
+      .join('\n') + `\n\nlint: ${counts.join(', ')}`
   )
 }

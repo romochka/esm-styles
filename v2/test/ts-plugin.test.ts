@@ -224,7 +224,7 @@ test('плагин отдаёт жёлтое линтера как диагно�
 
     const first = await session.ourDiagnostics(file)
     assert.ok(
-      first.some((d) => d.text.includes('«aside» не найден в разметке')),
+      first.some((d) => d.text.includes('"aside" is not in the markup')),
       `ожидали жёлтое про aside, получили: ${JSON.stringify(first)}`
     )
     assert.equal(first[0].category, 'warning')
@@ -241,7 +241,7 @@ test('плагин отдаёт жёлтое линтера как диагно�
     })
     const second = await session.ourDiagnostics(file)
     assert.ok(
-      second.some((d) => d.text.includes('«footer» не найден в разметке')),
+      second.some((d) => d.text.includes('"footer" is not in the markup')),
       `ожидали жёлтое про footer из несохранённой правки, ` +
         `получили: ${JSON.stringify(second)}`
     )

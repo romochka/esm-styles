@@ -57,7 +57,7 @@ test('за сокращённым прыжком имя свойства про�
     })
   )
   assert.equal(found.length, 1)
-  assert.match(found[0], /нет CSS-свойства «colrr»/)
+  assert.match(found[0], /there is no CSS property "colrr"/)
 })
 
 test('на точном узле имя свойства держит tsc, линтер молчит', () => {
@@ -85,7 +85,7 @@ test('за явным комбинатором имя свойства пров�
     })
   )
   assert.equal(found.length, 1)
-  assert.match(found[0], /нет CSS-свойства «colrr»/)
+  assert.match(found[0], /there is no CSS property "colrr"/)
 })
 
 test('глобальные стили тоже проверяются на имена свойств', () => {
@@ -105,7 +105,7 @@ test('глобальные стили тоже проверяются на им�
     })
   )
   assert.equal(found.length, 1)
-  assert.match(found[0], /нет CSS-свойства «test1»/)
+  assert.match(found[0], /there is no CSS property "test1"/)
 })
 
 test('ключи размечаются по смыслу — тем же разбором, что и селекторы', () => {

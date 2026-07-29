@@ -126,7 +126,7 @@ const init = ({ typescript: tsMod }: { typescript: typeof ts }) => {
     const readConfigFile = (file: string): PluginConfig => {
       const text = host.readFile(file)
       if (text === undefined) {
-        log(`конфиг не прочитан: ${file}`)
+        log(`config not read: ${file}`)
         return {}
       }
       const sf = tsMod.createSourceFile(
@@ -148,7 +148,7 @@ const init = ({ typescript: tsMod }: { typescript: typeof ts }) => {
         if (tsMod.isObjectLiteralExpression(e)) literal = e
       })
       if (!literal) {
-        log(`в конфиге ${file} нет объектного default-экспорта`)
+        log(`the config ${file} has no object default export`)
         return {}
       }
       const props = new Map<string, ts.Expression>()
@@ -242,14 +242,14 @@ const init = ({ typescript: tsMod }: { typescript: typeof ts }) => {
             else byFile.set(w.fileName, [w])
           }
           log(
-            `${project.styled.length} границ, ${warnings.length} жёлтых ` +
-              `за ${Date.now() - started} мс`
+            `${project.styled.length} boundaries, ${warnings.length} warnings ` +
+              `in ${Date.now() - started} ms`
           )
         } catch (error) {
           // Падать нельзя: сломанный плагин уносит с собой всю языковую
           // службу. Показываем поломку как одну диагностику на текущем файле.
           const message = error instanceof Error ? error.message : String(error)
-          log(`сбой: ${message}`)
+          log(`failure: ${message}`)
           byFile.set(fileName, [
             {
               file: fileName,
@@ -361,7 +361,7 @@ const init = ({ typescript: tsMod }: { typescript: typeof ts }) => {
       return { spans: triples.flat(), endOfLineState: prior.endOfLineState }
     }
 
-    log(`включён: разметка ${appRoot}, стили ${stylesDir}`)
+    log(`enabled: markup ${appRoot}, styles ${stylesDir}`)
     return proxy
   }
 

@@ -175,11 +175,11 @@ export const migrateSource = (
             end: prop.name.end,
             text: descendantKey(cls),
           })
-          note(prop, `«${key}» → «${descendantKey(cls)}»: ${reason}`)
+          note(prop, `"${key}" → "${descendantKey(cls)}": ${reason}`)
           if (inner) walkObject(inner, null)
         }
         if (!node) {
-          fallback('разметка этого места неизвестна')
+          fallback('the markup of this place is unknown')
           continue
         }
         const hosts: ClassHost[] = []
@@ -192,12 +192,12 @@ export const migrateSource = (
         }
         fallback(
           hosts.length === 0
-            ? 'носителя класса нет в разметке — проверь, жив ли он'
+            ? 'no carrier of the class is in the markup — check whether it is still alive'
             : hosts.length > 1
-              ? `носителей несколько (${hosts
+              ? `there are several carriers (${hosts
                   .map((h) => h.path.join(' > '))
-                  .join('; ')}) — уточни путь, если нужен один`
-              : `ключ «${hosts[0].path[0]}» уже занят — уточни путь вручную`
+                  .join('; ')}) — narrow the path down if you need only one`
+              : `the key "${hosts[0].path[0]}" is already taken — specify the path by hand`
         )
         continue
       }
@@ -231,8 +231,8 @@ export const migrateSource = (
             note(
               prop,
               ok && path.length
-                ? `«${key}»: ключ «${path[0]}» уже занят в объекте — объедини руками`
-                : `«${key}»: не разложил по разметке — руками`
+                ? `"${key}": the key "${path[0]}" is already taken in the object — merge them by hand`
+                : `"${key}": could not lay it out over the markup — do it by hand`
             )
           }
           if (inner) walkObject(inner, null)
@@ -290,12 +290,12 @@ export const migrateSource = (
     for (const decl of statement.declarationList.declarations) {
       if (!ts.isIdentifier(decl.name) || !decl.initializer) continue
       if (!ts.isObjectLiteralExpression(decl.initializer)) {
-        note(decl, `экспорт «${decl.name.text}» — не объект (фабрика?) — руками`)
+        note(decl, `the export "${decl.name.text}" is not an object (a factory?) — do it by hand`)
         continue
       }
       const skeleton = skeletons.get(decl.name.text)
       if (!skeleton) {
-        note(decl, `экспорт «${decl.name.text}»: компонент не найден — глобальные стили или этаж?`)
+        note(decl, `the export "${decl.name.text}": component not found — global styles or a floor?`)
         walkObject(decl.initializer, null)
         continue
       }

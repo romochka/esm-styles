@@ -49,8 +49,8 @@ export const loadConfig = async (
   )
   if (!fs.existsSync(configFile)) {
     throw new Error(
-      `конфиг не найден: ${configFile}\n` +
-        `подсказка: esm-styles <команда> [путь/к/esm-styles.config.ts]`
+      `config not found: ${configFile}\n` +
+        `hint: esm-styles <command> [path/to/esm-styles.config.ts]`
     )
   }
   const raw = (await freshImport(configFile)).default as EsmStylesConfig

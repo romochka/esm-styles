@@ -90,7 +90,7 @@ export const loadProject = (
     const styledDupes = list.filter((c) => c.styled)
     if (styledDupes.length > 1) {
       throw new Error(
-        `Два компонента-границы с именем ${name}: ` +
+        `Two boundary components named ${name}: ` +
           styledDupes.map((c) => c.source).join(', ')
       )
     }
@@ -157,9 +157,9 @@ export const loadProject = (
     }
     if (list.length === 1) return list[0]
     console.warn(
-      `предупреждение: «${name}» определён в нескольких файлах ` +
+      `warning: "${name}" is defined in several files ` +
         `(${list.map((c) => c.source).join(', ')}), ` +
-        `импорт в ${fromSource} не указал на один из них — считаю границей`
+        `and the import in ${fromSource} did not point at one of them — treating it as a boundary`
     )
     return undefined
   }
@@ -172,8 +172,8 @@ export const loadProject = (
     const target = findSlot(sub)
     if (!target) {
       console.warn(
-        `предупреждение: у прозрачного компонента нет {children}-слота, ` +
-          `переданные дети не попали в скелет`
+        `warning: the transparent component has no {children} slot, ` +
+          `so the children passed to it did not reach the skeleton`
       )
       return
     }
@@ -236,7 +236,7 @@ export const loadProject = (
   const resolveComponent = (entry: ProjectComponent): SkeletonNode => {
     if (resolved.has(entry)) return resolved.get(entry)!
     if (resolving.has(entry)) {
-      throw new Error(`Цикл прозрачных субкомпонентов через ${entry.name}`)
+      throw new Error(`Cycle of transparent subcomponents through ${entry.name}`)
     }
     resolving.add(entry)
     const root = cloneNode(entry.root)
