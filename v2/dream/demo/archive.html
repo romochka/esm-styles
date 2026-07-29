@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Archive — Multiverse Daily</title>
+<link rel="stylesheet" href="/css/styles.css">
+<style>
+  .demo-panel { position: fixed; right: 1rem; bottom: 1rem; display: flex;
+    gap: 0.3rem; padding: 0.4rem; border: 1px solid var(--theme-ink-faint);
+    border-radius: 8px; background: var(--theme-paper-tinted);
+    font: 12px system-ui; z-index: 9; }
+  .demo-panel button { border: none; background: none; cursor: pointer;
+    color: var(--theme-ink-strong); padding: 0.3rem 0.5rem; border-radius: 5px; }
+  .demo-panel button:hover { background: var(--theme-paper-bright); }
+</style>
+</head>
+<body class="Layout"><header><a href="/" class="logo">Multiverse Daily</a><nav class="Nav archive"><button aria-label="Menu" class="wrong">☰</button><ul><li><a href="/" class="active">Today</a></li><li><a href="/archive">Archive</a></li><li><a href="/about">About</a></li></ul></nav></header><main class="ArchivePage"><h2>Archive</h2><section><h3>2026</h3><ul><li><a href="/story/fourteenth-door">A Door Opens in the Fourteenth Universe</a><time>2026-07-21</time></li><li><a href="/story/tide">Cartographers of the Tide</a><time>2026-07-19</time></li><li><a href="/story/library">The Library That Borrows Back</a><time>2026-07-17</time></li><li><a href="/story/moons">Weather Report from the Inner Moons</a><time>2026-07-15</time></li></ul></section><section><h3>2025</h3><ul><li><a href="/story/echo">The Year the Echo Arrived First</a><time>2025-11-02</time></li><li><a href="/story/gardening">Notes on Parallel Gardening</a><time>2025-08-14</time></li><li><a href="/story/constellation">Interview with a Retired Constellation</a><time>2025-03-30</time></li></ul></section></main><footer><small>© 2026 Multiverse Daily</small></footer>
+<div class="demo-panel">
+  <button data-theme="auto">auto</button>
+  <button data-theme="light">light</button>
+  <button data-theme="dark">dark</button>
+  <button data-theme="twilight">twilight</button>
+</div>
+<script>
+  for (const button of document.querySelectorAll('.demo-panel button')) {
+    button.onclick = () => {
+      const theme = button.dataset.theme
+      if (theme === 'auto') delete document.documentElement.dataset.theme
+      else document.documentElement.dataset.theme = theme
+    }
+  }
+  const nav = document.querySelector('nav.Nav')
+  nav?.querySelector('button')?.addEventListener('click', () => {
+    nav.classList.toggle('open')
+  })
+</script>
+</body>
+</html>

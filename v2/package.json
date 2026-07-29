@@ -1,0 +1,58 @@
+{
+  "name": "esm-styles",
+  "version": "2.0.0-alpha.0",
+  "description": "Зрячий CSS-компилятор: пары .tsx + .styles.ts, скелеты разметки, типы и диагностика",
+  "type": "module",
+  "engines": {
+    "node": ">=23.6"
+  },
+  "bin": {
+    "esm-styles": "./dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/types.d.ts",
+      "default": "./dist/types.js"
+    },
+    "./api": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./cl": {
+      "types": "./dist/cl.d.ts",
+      "default": "./dist/cl.js"
+    },
+    "./plugin": {
+      "default": "./plugin/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "csstype": "^3.2.3",
+    "esbuild": "^0.28.1",
+    "typescript": "^5.8.3"
+  },
+  "files": [
+    "dist",
+    "plugin",
+    "NOTATION.md"
+  ],
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && node src/build-plugin.ts",
+    "prepare": "rm -rf dist && tsc -p tsconfig.build.json && node src/build-plugin.ts",
+    "prepack": "rm -rf dist && tsc -p tsconfig.build.json && node src/build-plugin.ts"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/romochka/esm-styles.git",
+    "directory": "v2"
+  },
+  "keywords": [
+    "css",
+    "css-in-js",
+    "compiler",
+    "typescript",
+    "react"
+  ],
+  "license": "MIT"
+}
