@@ -43,19 +43,26 @@ export type EsmStylesViteOptions = {
 export const esmStyles = (options: EsmStylesViteOptions = {}) => {
   let watcher: Watcher | undefined
   let logger: Logger | undefined
+  // configResolved зовётся по разу на окружение (у React Router их два —
+  // клиентское и серверное), а собирать надо один раз
+  let built = false
 
   const say = (message: string): void => {
     if (logger) logger.info(`[esm-styles] ${message}`, { timestamp: true })
     else console.log(`[esm-styles] ${message}`)
   }
 
+  // Диагностику печатаем как есть, без префикса: она многострочная,
+  // и префикс на первой строке даёт пустую строку с меткой времени.
   const report = (warnings: Warning[]): void => {
     if (!warnings.length) return
     const text = formatWarnings(warnings)
     if (logger && warnings.some((w) => w.severity === 'error')) {
-      logger.warn(`[esm-styles]\n${text}`, { timestamp: true })
+      logger.warn(text)
+    } else if (logger) {
+      logger.info(text)
     } else {
-      say(`\n${text}`)
+      console.log(text)
     }
   }
 
@@ -68,7 +75,8 @@ export const esmStyles = (options: EsmStylesViteOptions = {}) => {
     // Здесь же лечится и production-сборка: страница импортирует CSS,
     // которого иначе ещё нет.
     configResolved: async (): Promise<void> => {
-      if (options.build === false) return
+      if (options.build === false || built) return
+      built = true
       const config = await loadConfig(options.config)
       const result = await buildOnce(config)
       say(result.summary)

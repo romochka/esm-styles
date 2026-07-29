@@ -76,6 +76,11 @@ export const watchProject = async (opts: WatchOptions = {}): Promise<Watcher> =>
       if (!filename) return
       if (!filename.endsWith('.tsx') && !filename.endsWith('.ts')) return
       if (filename.includes('node_modules')) return
+      // Служебные папки с точкой (.react-router, .next, .vite, .git):
+      // там лежит чужой генерённый код, и он меняется сам по себе.
+      // React Router, например, переписывает типы маршрутов на старте —
+      // и будил бы нас на ровном месте.
+      if (filename.split(path.sep).some((part) => part.startsWith('.'))) return
       if (own.has(path.resolve(appRoot, filename))) return // свой выхлоп
       trigger(filename)
     })
