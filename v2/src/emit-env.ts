@@ -99,7 +99,10 @@ const emitNode = (
 
   // интерфейсы, не type aliases: самоссылки (классы, Special<Self>)
   // для интерфейсов законны, а не TS2456
-  const base = node.free ? `Css, Special<${qualified}>` : `Node<${qualified}>`
+  const ownTags = node.children.map((child) => `'${child.tag}'`).join(' | ')
+  const base = node.free
+    ? `Css, Special<${qualified}>`
+    : `Node<${qualified}${ownTags ? `, ${ownTags}` : ''}>`
   out.push(
     `${pad}interface ${name} extends ${base} {`,
     ...entries.map((e) => `${pad}  ${e}`),
@@ -206,16 +209,25 @@ declare namespace Markup {
 
   /** Ключ решается значением: примитив — CSS-свойство, объект — класс-тёзка. */
   type CssOrNode = { [K in keyof Css]?: Css[K] | object }
+  type TagName = ${[...htmlTags].sort().map((t2) => `'${t2}'`).join(' | ')}
   /** Хвост из тегов: сокращённые пути и разметка, которой мы не видели.
-   *  Значение — объект, поэтому \`aside: 'x'\` остаётся ошибкой. */
-  type AnyTag = Partial<Record<${[...htmlTags].sort().map((t2) => `'${t2}'`).join(' | ')}, object>>
+   *  Структуру за таким прыжком мы не знаем — знаем только, что это узел,
+   *  поэтому значение свободное: имена и значения CSS-свойств проверяются
+   *  и подсказываются по-прежнему, а дерево — забота линтера.
+   *  Значение — объект, поэтому \`aside: 'x'\` остаётся ошибкой.
+   *  Own — собственные дети узла: они объявлены точно и в хвост не входят,
+   *  иначе объявление конфликтовало бы с унаследованным (TS2430). */
+  type AnyTag<Own extends string = never> = Partial<
+    Record<Exclude<TagName, Own>, Free>
+  >
   /** '@шорткаты' из конфига — автодополняются, опечатка краснеет. */
   type Shortcuts<S> = { ${
     shortcuts.map((s) => `'${s}'?: S`).join('; ') || '[k: never]: S'
   } }
   /** Общая часть каждого узла; собственные ключи узел объявляет сам,
    *  и объявленный член перекрывает одноимённый из общей части. */
-  type Node<S> = CssOrNode & Special<S> & AnyTag & Shortcuts<S>
+  type Node<S, Own extends string = never> =
+    CssOrNode & Special<S> & AnyTag<Own> & Shortcuts<S>
 
 ${project.styled.map((c) => emitComponent(c, shortcuts)).join('\n\n')}
 }

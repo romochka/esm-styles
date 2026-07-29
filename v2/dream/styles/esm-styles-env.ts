@@ -26,17 +26,26 @@ declare namespace Markup {
 
   /** Ключ решается значением: примитив — CSS-свойство, объект — класс-тёзка. */
   type CssOrNode = { [K in keyof Css]?: Css[K] | object }
+  type TagName = 'a' | 'abbr' | 'address' | 'area' | 'article' | 'aside' | 'audio' | 'b' | 'base' | 'bdi' | 'bdo' | 'blockquote' | 'body' | 'br' | 'button' | 'canvas' | 'caption' | 'circle' | 'cite' | 'code' | 'col' | 'colgroup' | 'data' | 'datalist' | 'dd' | 'defs' | 'del' | 'details' | 'dfn' | 'dialog' | 'div' | 'dl' | 'dt' | 'ellipse' | 'em' | 'embed' | 'fieldset' | 'figcaption' | 'figure' | 'footer' | 'form' | 'g' | 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6' | 'head' | 'header' | 'hgroup' | 'hr' | 'html' | 'i' | 'iframe' | 'img' | 'input' | 'ins' | 'kbd' | 'label' | 'legend' | 'li' | 'line' | 'link' | 'main' | 'map' | 'mark' | 'menu' | 'meta' | 'meter' | 'nav' | 'noscript' | 'object' | 'ol' | 'optgroup' | 'option' | 'output' | 'p' | 'path' | 'picture' | 'polygon' | 'polyline' | 'pre' | 'progress' | 'q' | 'rect' | 'rp' | 'rt' | 'ruby' | 's' | 'samp' | 'script' | 'search' | 'section' | 'select' | 'slot' | 'small' | 'source' | 'span' | 'strong' | 'style' | 'sub' | 'summary' | 'sup' | 'svg' | 'table' | 'tbody' | 'td' | 'template' | 'text' | 'textarea' | 'tfoot' | 'th' | 'thead' | 'time' | 'title' | 'tr' | 'track' | 'u' | 'ul' | 'use' | 'var' | 'video' | 'wbr'
   /** Хвост из тегов: сокращённые пути и разметка, которой мы не видели.
-   *  Значение — объект, поэтому `aside: 'x'` остаётся ошибкой. */
-  type AnyTag = Partial<Record<'a' | 'abbr' | 'address' | 'area' | 'article' | 'aside' | 'audio' | 'b' | 'base' | 'bdi' | 'bdo' | 'blockquote' | 'body' | 'br' | 'button' | 'canvas' | 'caption' | 'circle' | 'cite' | 'code' | 'col' | 'colgroup' | 'data' | 'datalist' | 'dd' | 'defs' | 'del' | 'details' | 'dfn' | 'dialog' | 'div' | 'dl' | 'dt' | 'ellipse' | 'em' | 'embed' | 'fieldset' | 'figcaption' | 'figure' | 'footer' | 'form' | 'g' | 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6' | 'head' | 'header' | 'hgroup' | 'hr' | 'html' | 'i' | 'iframe' | 'img' | 'input' | 'ins' | 'kbd' | 'label' | 'legend' | 'li' | 'line' | 'link' | 'main' | 'map' | 'mark' | 'menu' | 'meta' | 'meter' | 'nav' | 'noscript' | 'object' | 'ol' | 'optgroup' | 'option' | 'output' | 'p' | 'path' | 'picture' | 'polygon' | 'polyline' | 'pre' | 'progress' | 'q' | 'rect' | 'rp' | 'rt' | 'ruby' | 's' | 'samp' | 'script' | 'search' | 'section' | 'select' | 'slot' | 'small' | 'source' | 'span' | 'strong' | 'style' | 'sub' | 'summary' | 'sup' | 'svg' | 'table' | 'tbody' | 'td' | 'template' | 'text' | 'textarea' | 'tfoot' | 'th' | 'thead' | 'time' | 'title' | 'tr' | 'track' | 'u' | 'ul' | 'use' | 'var' | 'video' | 'wbr', object>>
+   *  Структуру за таким прыжком мы не знаем — знаем только, что это узел,
+   *  поэтому значение свободное: имена и значения CSS-свойств проверяются
+   *  и подсказываются по-прежнему, а дерево — забота линтера.
+   *  Значение — объект, поэтому `aside: 'x'` остаётся ошибкой.
+   *  Own — собственные дети узла: они объявлены точно и в хвост не входят,
+   *  иначе объявление конфликтовало бы с унаследованным (TS2430). */
+  type AnyTag<Own extends string = never> = Partial<
+    Record<Exclude<TagName, Own>, Free>
+  >
   /** '@шорткаты' из конфига — автодополняются, опечатка краснеет. */
   type Shortcuts<S> = { '@dark'?: S; '@mobile'?: S }
   /** Общая часть каждого узла; собственные ключи узел объявляет сам,
    *  и объявленный член перекрывает одноимённый из общей части. */
-  type Node<S> = CssOrNode & Special<S> & AnyTag & Shortcuts<S>
+  type Node<S, Own extends string = never> =
+    CssOrNode & Special<S> & AnyTag<Own> & Shortcuts<S>
 
   /** `<main className="ArchivePage">` — app/archive/page.tsx */
-  interface ArchivePage extends Node<ArchivePage> {
+  interface ArchivePage extends Node<ArchivePage, 'h2' | 'section'> {
     [k: `${string},${string}`]: ArchivePage | ArchivePage.h2 | ArchivePage.section | undefined
     h2?: ArchivePage.h2
     section?: ArchivePage.section
@@ -47,7 +56,7 @@ declare namespace Markup {
     interface h2 extends Node<ArchivePage.h2> {
       [k: `${string},${string}`]: ArchivePage.h2 | undefined
     }
-    interface section extends Node<ArchivePage.section> {
+    interface section extends Node<ArchivePage.section, 'h3' | 'ul'> {
       [k: `${string},${string}`]: ArchivePage.section | ArchivePage.section.h3 | ArchivePage.section.ul | undefined
       h3?: ArchivePage.section.h3
       ul?: ArchivePage.section.ul
@@ -56,12 +65,12 @@ declare namespace Markup {
       interface h3 extends Node<ArchivePage.section.h3> {
         [k: `${string},${string}`]: ArchivePage.section.h3 | undefined
       }
-      interface ul extends Node<ArchivePage.section.ul> {
+      interface ul extends Node<ArchivePage.section.ul, 'li'> {
         [k: `${string},${string}`]: ArchivePage.section.ul | ArchivePage.section.ul.li | undefined
         li?: ArchivePage.section.ul.li
       }
       namespace ul {
-        interface li extends Node<ArchivePage.section.ul.li> {
+        interface li extends Node<ArchivePage.section.ul.li, 'a' | 'time'> {
           [k: `${string},${string}`]: ArchivePage.section.ul.li | ArchivePage.section.ul.li.a | ArchivePage.section.ul.li.time | undefined
           a?: ArchivePage.section.ul.li.a
           time?: ArchivePage.section.ul.li.time
@@ -84,7 +93,7 @@ declare namespace Markup {
   }
 
   /** `<body className="Layout">` — app/layout.tsx */
-  interface Layout extends Node<Layout> {
+  interface Layout extends Node<Layout, 'header' | 'footer'> {
     [k: `${string},${string}`]: Layout | Layout.header | Layout.footer | undefined
     header?: Layout.header
     footer?: Layout.footer
@@ -92,7 +101,7 @@ declare namespace Markup {
     [k: `@property --${string}`]: PropertyRule
   }
   namespace Layout {
-    interface header extends Node<Layout.header> {
+    interface header extends Node<Layout.header, 'a'> {
       [k: `${string},${string}`]: Layout.header | Layout.header.a | undefined
       Nav?: Boundary
       a?: Layout.header.a
@@ -103,7 +112,7 @@ declare namespace Markup {
         logo?: Layout.header.a
       }
     }
-    interface footer extends Node<Layout.footer> {
+    interface footer extends Node<Layout.footer, 'small'> {
       [k: `${string},${string}`]: Layout.footer | Layout.footer.small | undefined
       small?: Layout.footer.small
     }
@@ -117,7 +126,7 @@ declare namespace Markup {
   }
 
   /** `<main className="HomePage">` — app/page.tsx */
-  interface HomePage extends Node<HomePage> {
+  interface HomePage extends Node<HomePage, 'h2' | 'section'> {
     [k: `${string},${string}`]: HomePage | HomePage.h2 | HomePage.section | undefined
     h2?: HomePage.h2
     section?: HomePage.section
@@ -136,7 +145,7 @@ declare namespace Markup {
   }
 
   /** `<main className="StoryPage">` — app/story/[slug]/page.tsx */
-  interface StoryPage extends Node<StoryPage> {
+  interface StoryPage extends Node<StoryPage, 'section' | 'nav'> {
     [k: `${string},${string}`]: StoryPage | StoryPage.section | StoryPage.nav | undefined
     Story?: Boundary
     Gallery?: Boundary
@@ -150,7 +159,7 @@ declare namespace Markup {
       [k: string]: Free | CssValue | StoryPage.section | undefined
       prose?: StoryPage.section
     }
-    interface nav extends Node<StoryPage.nav> {
+    interface nav extends Node<StoryPage.nav, 'h3'> {
       [k: `${string},${string}`]: StoryPage.nav | StoryPage.nav.h3 | undefined
       related?: StoryPage.nav
       Story?: Boundary
@@ -165,7 +174,7 @@ declare namespace Markup {
   }
 
   /** `<address className="Byline">` — components/byline.tsx */
-  interface Byline extends Node<Byline> {
+  interface Byline extends Node<Byline, 'img' | 'b' | 'time'> {
     [k: `${string},${string}`]: Byline | Byline.img | Byline.b | Byline.time | undefined
     img?: Byline.img
     b?: Byline.b
@@ -186,7 +195,7 @@ declare namespace Markup {
   }
 
   /** `<figure className="Gallery">` — components/gallery.tsx */
-  interface Gallery extends Node<Gallery> {
+  interface Gallery extends Node<Gallery, 'img' | 'figcaption'> {
     [k: `${string},${string}`]: Gallery | Gallery.img | Gallery.figcaption | undefined
     img?: Gallery.img
     figcaption?: Gallery.figcaption
@@ -203,7 +212,7 @@ declare namespace Markup {
   }
 
   /** `<nav className="Nav">` — components/nav.tsx */
-  interface Nav extends Node<Nav> {
+  interface Nav extends Node<Nav, 'button' | 'ul'> {
     [k: `${string},${string}`]: Nav | Nav.button | Nav.ul | undefined
     open?: Nav
     button?: Nav.button
@@ -217,12 +226,12 @@ declare namespace Markup {
       [k: `${string},${string}`]: Nav.button | undefined
       wrong?: Nav.button
     }
-    interface ul extends Node<Nav.ul> {
+    interface ul extends Node<Nav.ul, 'li'> {
       [k: `${string},${string}`]: Nav.ul | Nav.ul.li | undefined
       li?: Nav.ul.li
     }
     namespace ul {
-      interface li extends Node<Nav.ul.li> {
+      interface li extends Node<Nav.ul.li, 'a'> {
         [k: `${string},${string}`]: Nav.ul.li | Nav.ul.li.a | undefined
         a?: Nav.ul.li.a
       }
@@ -238,7 +247,7 @@ declare namespace Markup {
   }
 
   /** `<article className="Story">` — components/story.tsx */
-  interface Story extends Node<Story> {
+  interface Story extends Node<Story, 'header' | 'main' | 'footer'> {
     [k: `${string},${string}`]: Story | Story.header | Story.main | Story.footer | undefined
     compact?: Story
     urgent?: Story
@@ -250,7 +259,7 @@ declare namespace Markup {
     [k: `@property --${string}`]: PropertyRule
   }
   namespace Story {
-    interface header extends Node<Story.header> {
+    interface header extends Node<Story.header, 'h1' | 'p'> {
       [k: `${string},${string}`]: Story.header | Story.header.h1 | Story.header.p | undefined
       h1?: Story.header.h1
       p?: Story.header.p
@@ -263,7 +272,7 @@ declare namespace Markup {
         [k: `${string},${string}`]: Story.header.p | undefined
       }
     }
-    interface main extends Node<Story.main> {
+    interface main extends Node<Story.main, 'img' | 'p'> {
       [k: `${string},${string}`]: Story.main | Story.main.img | Story.main.p | undefined
       img?: Story.main.img
       p?: Story.main.p
@@ -276,7 +285,7 @@ declare namespace Markup {
         [k: `${string},${string}`]: Story.main.p | undefined
       }
     }
-    interface footer extends Node<Story.footer> {
+    interface footer extends Node<Story.footer, 'a'> {
       [k: `${string},${string}`]: Story.footer | Story.footer.a | undefined
       a?: Story.footer.a
     }

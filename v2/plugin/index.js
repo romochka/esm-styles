@@ -828,7 +828,16 @@ var lintProject = (project, opts) => {
     }
     return void 0;
   };
-  const walkStyle = (obj, node, nodePath, component, file) => {
+  const freeNode = () => ({
+    tag: "",
+    classes: [],
+    children: [],
+    components: [],
+    free: true,
+    openClasses: false,
+    slot: false
+  });
+  const walkStyle = (obj, node, nodePath, component, file, loose = false) => {
     const cov = coverageOf(component);
     cov.nodes.add(node);
     for (const prop of obj.properties) {
@@ -838,14 +847,14 @@ var lintProject = (project, opts) => {
         key = import_typescript3.default.isStringLiteral(prop.name) ? prop.name.text : prop.name.getText();
         const lit = literalOf(prop.initializer);
         if (!lit) {
-          if (cssPropertiesKnown && (node.free || node.openClasses) && !isCssPropertyName(key)) {
+          if (cssPropertiesKnown && (loose || node.free || node.openClasses) && !isCssPropertyName(key)) {
             const init2 = prop.initializer;
             const isPlainValue = import_typescript3.default.isStringLiteral(init2) || import_typescript3.default.isNumericLiteral(init2) || import_typescript3.default.isTemplateExpression(init2) || import_typescript3.default.isNoSubstitutionTemplateLiteral(init2);
             if (isPlainValue) {
               warn(
                 file,
                 prop.name,
-                `${component}: \u043D\u0435\u0442 CSS-\u0441\u0432\u043E\u0439\u0441\u0442\u0432\u0430 \xAB${key}\xBB (\u0443\u0437\u0435\u043B \u0441 \u043D\u0435\u0438\u0437\u0432\u0435\u0441\u0442\u043D\u043E\u0439 \u0440\u0430\u0437\u043C\u0435\u0442\u043A\u043E\u0439 \u2014 tsc \u0437\u0434\u0435\u0441\u044C \u043C\u043E\u043B\u0447\u0438\u0442)`,
+                `${component}: \u043D\u0435\u0442 CSS-\u0441\u0432\u043E\u0439\u0441\u0442\u0432\u0430 \xAB${key}\xBB (\u0443\u0437\u0435\u043B \u0431\u0435\u0437 \u0442\u043E\u0447\u043D\u043E\u0433\u043E \u0442\u0438\u043F\u0430 \u2014 tsc \u0437\u0434\u0435\u0441\u044C \u043C\u043E\u043B\u0447\u0438\u0442)`,
                 "error"
               );
             }
@@ -860,7 +869,7 @@ var lintProject = (project, opts) => {
         value = lit;
       } else if (import_typescript3.default.isSpreadAssignment(prop)) {
         const lit = literalOf(prop.expression);
-        if (lit) walkStyle(lit, node, nodePath, component, file);
+        if (lit) walkStyle(lit, node, nodePath, component, file, loose);
         continue;
       } else {
         continue;
@@ -876,13 +885,16 @@ var lintProject = (project, opts) => {
         continue;
       }
       if (/^[:@[]/.test(key)) {
-        walkStyle(value, node, nodePath, component, file);
+        walkStyle(value, node, nodePath, component, file, loose);
         continue;
       }
-      if (/^[+~]/.test(key)) continue;
+      if (/^[>+~\s]/.test(key)) {
+        walkStyle(value, freeNode(), nodePath, component, file, true);
+        continue;
+      }
       if (key.startsWith(".")) {
         cov.classes.add(`${nodePath.join(" > ")}::${key.slice(1)}`);
-        walkStyle(value, node, nodePath, component, file);
+        walkStyle(value, node, nodePath, component, file, loose);
         continue;
       }
       if (node.classes.includes(key)) {
@@ -894,11 +906,11 @@ var lintProject = (project, opts) => {
             `${component}: \xAB${key}\xBB \u2014 \u043A\u043B\u0430\u0441\u0441-\u0442\u0451\u0437\u043A\u0430 ${htmlTags.has(key) ? "\u0442\u0435\u0433\u0430" : "CSS-\u0441\u0432\u043E\u0439\u0441\u0442\u0432\u0430"}; \u043A\u0430\u043D\u043E\u043D \u2014 \xAB'.${key}'\xBB, \u0438\u043D\u0430\u0447\u0435 \u0447\u0438\u0442\u0430\u0435\u0442\u0441\u044F \u0434\u0432\u0443\u0441\u043C\u044B\u0441\u043B\u0435\u043D\u043D\u043E`
           );
         }
-        walkStyle(value, node, nodePath, component, file);
+        walkStyle(value, node, nodePath, component, file, loose);
         continue;
       }
       if (node.free) {
-        walkStyle(value, node, nodePath, component, file);
+        walkStyle(value, node, nodePath, component, file, loose);
         continue;
       }
       if (key.includes(",")) {
@@ -906,13 +918,13 @@ var lintProject = (project, opts) => {
         for (const part of parts) {
           if (node.classes.includes(part)) {
             cov.classes.add(`${nodePath.join(" > ")}::${part}`);
-            walkStyle(value, node, nodePath, component, file);
+            walkStyle(value, node, nodePath, component, file, loose);
             continue;
           }
           if (/^[A-Z]/.test(part)) continue;
           const partChild = node.children.find((c) => c.tag === part);
           if (partChild) {
-            walkStyle(value, partChild, [...nodePath, part], component, file);
+            walkStyle(value, partChild, [...nodePath, part], component, file, loose);
             continue;
           }
           const partMatches = [];
@@ -935,7 +947,7 @@ var lintProject = (project, opts) => {
           }
           for (const m of partMatches) {
             for (const skipped of m.skipped) cov.nodes.add(skipped);
-            walkStyle(value, m.node, m.path, component, file);
+            walkStyle(value, m.node, m.path, component, file, true);
           }
         }
         continue;
@@ -952,7 +964,7 @@ var lintProject = (project, opts) => {
       }
       const child = node.children.find((c) => c.tag === key);
       if (child) {
-        walkStyle(value, child, [...nodePath, key], component, file);
+        walkStyle(value, child, [...nodePath, key], component, file, loose);
         continue;
       }
       const matches = [];
@@ -966,7 +978,7 @@ var lintProject = (project, opts) => {
       }
       for (const match of matches) {
         for (const skipped of match.skipped) cov.nodes.add(skipped);
-        walkStyle(value, match.node, match.path, component, file);
+        walkStyle(value, match.node, match.path, component, file, true);
       }
       if (!matches.length) {
         if (htmlTags.has(key) && !node.unknownTree) {
@@ -1020,6 +1032,13 @@ var lintProject = (project, opts) => {
         if (!decl.initializer || !import_typescript3.default.isIdentifier(decl.name)) continue;
         if (!import_typescript3.default.isSatisfiesExpression(decl.initializer)) continue;
         const typeText = decl.initializer.type.getText();
+        if (typeText === "GlobalStyle") {
+          const obj2 = decl.initializer.expression;
+          if (import_typescript3.default.isObjectLiteralExpression(obj2)) {
+            walkStyle(obj2, freeNode(), [decl.name.text], decl.name.text, abs, true);
+          }
+          continue;
+        }
         const match = typeText.match(/^StyleOf<\s*Markup\.(\w+)\s*>$/);
         if (!match) continue;
         const componentName = match[1];

@@ -270,12 +270,31 @@ export const lintProject = (
     return undefined
   }
 
+  /** Узел без разметки: за явным комбинатором и в глобальных стилях
+   *  элемент известен автору, а не нам. Проверяем только имена свойств. */
+  const freeNode = (): SkeletonNode => ({
+    tag: '',
+    classes: [],
+    children: [],
+    components: [],
+    free: true,
+    openClasses: false,
+    slot: false,
+  })
+
+  /**
+   * loose — «типы здесь уже не точные». Так бывает за сокращённым прыжком
+   * и за явным комбинатором: в env такой ключ ведёт к Free (свободному узлу),
+   * а свободный узел не знает ИМЁН свойств — их держим мы, красным.
+   * Флаг течёт вниз: под Free всё дерево свободное.
+   */
   const walkStyle = (
     obj: ts.ObjectLiteralExpression,
     node: SkeletonNode,
     nodePath: string[],
     component: string,
-    file: string
+    file: string,
+    loose = false
   ): void => {
     const cov = coverageOf(component)
     cov.nodes.add(node)
@@ -293,7 +312,7 @@ export const lintProject = (
           // неизвестна, типы имён свойств не проверяют: держим сами
           if (
             cssPropertiesKnown &&
-            (node.free || node.openClasses) &&
+            (loose || node.free || node.openClasses) &&
             !isCssPropertyName(key)
           ) {
             const init = prop.initializer
@@ -307,7 +326,7 @@ export const lintProject = (
                 file,
                 prop.name,
                 `${component}: нет CSS-свойства «${key}» ` +
-                  `(узел с неизвестной разметкой — tsc здесь молчит)`,
+                  `(узел без точного типа — tsc здесь молчит)`,
                 'error'
               )
             }
@@ -323,7 +342,7 @@ export const lintProject = (
       } else if (ts.isSpreadAssignment(prop)) {
         // spread вклеивает фрагмент в текущий узел
         const lit = literalOf(prop.expression)
-        if (lit) walkStyle(lit, node, nodePath, component, file)
+        if (lit) walkStyle(lit, node, nodePath, component, file, loose)
         continue
       } else {
         continue
@@ -345,15 +364,20 @@ export const lintProject = (
       }
       // служебные ключи — тот же узел
       if (/^[:@[]/.test(key)) {
-        walkStyle(value, node, nodePath, component, file)
+        walkStyle(value, node, nodePath, component, file, loose)
         continue
       }
-      // соседи ('+ x' / '~ x'): разметка соседа неизвестна — молчим
-      if (/^[+~]/.test(key)) continue
+      // явный комбинатор ('> x', ' .x', '+ x', '~ x'): куда он ведёт, знает
+      // автор, а не скелет — в типах это Free. Структуру не проверяем,
+      // имена свойств внутри проверяем
+      if (/^[>+~\s]/.test(key)) {
+        walkStyle(value, freeNode(), nodePath, component, file, true)
+        continue
+      }
       // '.класс-тёзка-тега' — класс текущего узла
       if (key.startsWith('.')) {
         cov.classes.add(`${nodePath.join(' > ')}::${key.slice(1)}`)
-        walkStyle(value, node, nodePath, component, file)
+        walkStyle(value, node, nodePath, component, file, loose)
         continue
       }
       // класс текущего узла (в т.ч. на элементе зоны контента)
@@ -368,14 +392,14 @@ export const lintProject = (
               `канон — «'.${key}'», иначе читается двусмысленно`
           )
         }
-        walkStyle(value, node, nodePath, component, file)
+        walkStyle(value, node, nodePath, component, file, loose)
         continue
       }
       // дальше — ключи-селекторы вглубь. В зоне контента разметки нет:
       // про ключи молчим, но идём внутрь — там надо проверять имена свойств
       // (типы в свободном узле их не знают)
       if (node.free) {
-        walkStyle(value, node, nodePath, component, file)
+        walkStyle(value, node, nodePath, component, file, loose)
         continue
       }
       // картезиана запятых: типы пропускают любой комма-ключ по образцу,
@@ -388,13 +412,13 @@ export const lintProject = (
         for (const part of parts) {
           if (node.classes.includes(part)) {
             cov.classes.add(`${nodePath.join(' > ')}::${part}`)
-            walkStyle(value, node, nodePath, component, file)
+            walkStyle(value, node, nodePath, component, file, loose)
             continue
           }
           if (/^[A-Z]/.test(part)) continue
           const partChild = node.children.find((c) => c.tag === part)
           if (partChild) {
-            walkStyle(value, partChild, [...nodePath, part], component, file)
+            walkStyle(value, partChild, [...nodePath, part], component, file, loose)
             continue
           }
           const partMatches: Match[] = []
@@ -421,7 +445,7 @@ export const lintProject = (
           }
           for (const m of partMatches) {
             for (const skipped of m.skipped) cov.nodes.add(skipped)
-            walkStyle(value, m.node, m.path, component, file)
+            walkStyle(value, m.node, m.path, component, file, true)
           }
         }
         continue
@@ -444,7 +468,7 @@ export const lintProject = (
       // прямой ребёнок
       const child = node.children.find((c) => c.tag === key)
       if (child) {
-        walkStyle(value, child, [...nodePath, key], component, file)
+        walkStyle(value, child, [...nodePath, key], component, file, loose)
         continue
       }
       // сокращённый путь
@@ -462,7 +486,8 @@ export const lintProject = (
       for (const match of matches) {
         // промежуточные узлы сокращения не забыты, а сознательно пропущены
         for (const skipped of match.skipped) cov.nodes.add(skipped)
-        walkStyle(value, match.node, match.path, component, file)
+        // за прыжком типы уже свободные: в env туда ведёт хвост AnyTag
+        walkStyle(value, match.node, match.path, component, file, true)
       }
       if (!matches.length) {
         // тег типы пропускают общим хвостом — сказать про него можем только мы;
@@ -541,8 +566,20 @@ export const lintProject = (
         if (!ts.isSatisfiesExpression(decl.initializer)) continue
 
         const typeText = decl.initializer.type.getText()
+
+        // Глобальные стили пишутся о чужой разметке: скелета нет, структуру
+        // проверять не по чему. Но GlobalStyle — свободный узел, и имена
+        // свойств в нём tsc не знает: слой 1 держим мы.
+        if (typeText === 'GlobalStyle') {
+          const obj = decl.initializer.expression
+          if (ts.isObjectLiteralExpression(obj)) {
+            walkStyle(obj, freeNode(), [decl.name.text], decl.name.text, abs, true)
+          }
+          continue
+        }
+
         const match = typeText.match(/^StyleOf<\s*Markup\.(\w+)\s*>$/)
-        if (!match) continue // GlobalStyle и прочее — не наша забота
+        if (!match) continue
 
         const componentName = match[1]
         const skeleton = skeletons.get(componentName)
