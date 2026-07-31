@@ -1,6 +1,6 @@
 {
   "name": "esm-styles",
-  "version": "2.0.0-alpha.3",
+  "version": "2.0.0-alpha.5",
   "description": "A seeing CSS compiler: .tsx + .styles.ts pairs, markup skeletons, types and diagnostics",
   "type": "module",
   "engines": {
@@ -39,6 +39,7 @@
   "files": [
     "dist",
     "plugin",
+    "skill",
     "NOTATION.md",
     "NOTATION.ru.md",
     "README.ru.md"
