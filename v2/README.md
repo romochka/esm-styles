@@ -44,6 +44,62 @@ npm i -D esm-styles@next
 Node 23.6+ is required: the compiler executes `.ts` directly — both its own
 config and the style modules.
 
+## Getting started
+
+The package that holds the config and the styles must be ESM — `"type":
+"module"` in the nearest `package.json`. Without it Node reads the `.ts` config
+as CommonJS and fails on `export default`.
+
+```
+package.json          "type": "module"
+tsconfig.json
+esm-styles.config.ts
+components/card.tsx
+styles/components/card.styles.ts
+tokens/light.theme.ts
+tokens/dark.theme.ts
+```
+
+```ts
+// esm-styles.config.ts
+import type { EsmStylesConfig } from 'esm-styles'
+
+export default {
+  stylesPath: './styles',
+  tokensPath: './tokens',
+  outputPath: './css',
+  floors: [{ name: 'components', include: 'components/' }],
+  collections: {
+    theme: { colorScheme: true, modes: { light: {}, dark: {} } },
+  },
+} satisfies EsmStylesConfig
+```
+
+```jsonc
+// tsconfig.json — the two settings that matter
+{
+  "compilerOptions": {
+    "jsx": "react-jsx",       // the compiler reads .tsx markup
+    "moduleResolution": "Bundler"
+  },
+  // The generated environment (styles/esm-styles-env.ts) declares StyleOf,
+  // Markup and the $-globals as ambient. It has to be in the program, or the
+  // style files will not know any of them.
+  "include": ["**/*.ts", "**/*.tsx"]
+}
+```
+
+Then, in order:
+
+```sh
+npx esm-styles gen      # reads the .tsx, writes esm-styles-env.ts and $theme.ts
+npx esm-styles build    # the same plus CSS and diagnostics
+```
+
+`gen` comes first because the markup is the source of the types: until it has
+run, `Markup.Card` does not exist and the style file cannot typecheck. In day
+to day work the watcher or the Vite plugin does this for you.
+
 ## Commands
 
 ```sh
