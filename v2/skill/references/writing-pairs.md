@@ -111,6 +111,17 @@ export const Card = {
 } satisfies StyleOf<Markup.Card>
 ```
 
+Repeating a fragment usually costs nothing in the output: rules with identical
+declarations that end up next to each other are merged into one selector list,
+and siblings sharing a fragment do end up next to each other.
+
+```css
+article.Card > button, article.Card > a { border: none; padding: 0.5rem }
+```
+
+It is not a guarantee — a rule in between keeps them apart — so extract a
+fragment because it names one shared idea, not to save bytes.
+
 If a fragment lives in another file, annotate it with the node it describes —
 the node type itself, not wrapped in `StyleOf`:
 

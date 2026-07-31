@@ -110,6 +110,11 @@ Careful with classes that are namesakes of tags: `title`, `header`, `label`
 are tags, and a bare key will be read as an element. A class needs the dot:
 `'.title'` (on the current element) or `' .title'` (a descendant).
 
+Better still, do not name classes after tags at all. The dot saves the parse
+but not the reader: `'.title'` next to `title` makes everyone decide, every
+time, which one is meant. In your own markup you can always pick another name;
+the quoted form is for markup you did not write and cannot rename.
+
 ## The root
 
 The export **is** the root node — there is no separate vertex carrying the

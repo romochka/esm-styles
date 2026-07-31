@@ -66,7 +66,7 @@ color: { borderColor: 'orange' }  // the class .color
 | `':hover'`, `'::before'` | pseudo on the current element | `:hover` |
 | `'[disabled]'` | attribute on the current element | `[disabled]` |
 | `'@media (…)'`, `'@dark'` | at-rule, or a shortcut from the config | wraps the block |
-| `'.title'` | a class whose name collides with a tag or a CSS property | `.title` |
+| `'.title'` | a class whose name is also a tag — the dot is what makes it a class | `.title` |
 | `'> div'` | explicit child | `> div` |
 | `' .tools'` | explicit descendant — a leading space, as in CSS | ` .tools` |
 | `'+ p'`, `'~ aside'` | sibling of the current element | `+ p` |
@@ -125,6 +125,44 @@ Five rules behind that:
 5. **The combinator is yours to write.** Want a descendant? `' .x'` with a
    leading space. Want to skip a level explicitly? `'> div'`.
 
+## Do not name a class after a tag
+
+`title`, `header`, `label`, `main`, `time`, `address` are tags. A bare key with
+such a name is read as an element, so a class called `title` has to be written
+`'.title'` forever after — and every reader has to stop and work out which of
+the two you meant.
+
+Give the class a name that says something the tag does not: not `title` but
+`lead`, not `header` but `masthead`. The dot form exists for markup you did not
+write and cannot rename; in your own components it is a smell.
+
+(A class whose name matches a CSS property — `outline`, `content`, `filter` —
+is not ambiguous to the compiler: a primitive is the property, an object is the
+class. The linter still suggests the quoted form there, because a human reading
+`outline: {…}` has to look at the value to know which it is.)
+
+## cl — building className
+
+`cl` ships with the package (`import { cl } from 'esm-styles/cl'`) and is worth
+using for one specific reason: **the object form puts class names in the source
+where the compiler can see them.**
+
+```tsx
+cl('Card', { urgent, compact })   // ✅ the compiler knows urgent and compact:
+                                  //    they autocomplete, typos go red
+cl('Card', variant)               // the value is unknown at compile time — the
+                                  //    node's class list opens up, and the
+                                  //    compiler stops checking classes here
+```
+
+It also converts keys to the kebab form the CSS expects (see below); strings
+written by hand do not get that conversion. Values behave as you would expect:
+`false`/`undefined` drop out, and a string value is used as the class
+(`{ size: 'large' }` → `large`).
+
+Any `clsx`/`classnames` works for the compiler too — it reads the shape, not the
+function. `cl` is simply the one that also handles the naming contract.
+
 ## Class names live in two forms
 
 `sideContent` in code, `.side-content` in CSS — so the **kebab form is what
@@ -161,7 +199,7 @@ And three habits worth unlearning even though they compile:
   > h1` says what it is; `div > div > div` says nothing and forces you back into
   inventing class names.
 - **Utility classes** (`padding-x-4`, `text-sm`). Write the property. A style
-  that says `paddingInline: rem(16)` is a fact about this component; a utility
+  that says `paddingInline: '1rem'` is a fact about this component; a utility
   class is a fact about nothing.
 
 ## Values
@@ -177,7 +215,9 @@ color: $theme.ink.mild    // → color: var(--theme-ink-mild)
 ```
 
 Design tokens come from `$`-globals (`$theme`, `$device`, …). They are ambient
-— **no imports in style files**. Hovering a token shows its value in every mode.
+— **no imports in style files**. To find out what tokens exist and what they
+are worth, open the generated `$theme.ts` in the styles folder: every token
+carries a JSDoc line with its value in each mode.
 
 ## Where things go
 
