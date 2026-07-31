@@ -79,9 +79,13 @@ export type Boundary = CssProperties & SpecialKeys<CssProperties>
  */
 export type StyleOf<M> = M
 
-/** Кадры @keyframes: from / to / проценты → только свойства. */
+/** Кадры @keyframes: from / to / проценты → только свойства.
+ *  CSS-переменные — тоже: анимировать можно и их (@property --dash),
+ *  а csstype о них не знает, как и в обычном узле. */
 export type Keyframes = {
-  [step: string]: CssProperties
+  [step: string]: CssProperties & {
+    [k: `--${string}`]: CssValue | undefined
+  }
 }
 
 /** Дескрипторы @property; initialValue → initial-value, syntax
