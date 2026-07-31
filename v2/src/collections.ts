@@ -78,7 +78,23 @@ export const loadCollections = async (
             `${path.relative(process.cwd(), file)} does not exist`
         )
       }
-      const raw = (await freshImport(file)).default as TokenValues
+      // Токены — модуль с default-экспортом. Без него дальше падало глубоко
+      // внутри на «Cannot convert undefined or null to object», не назвав файл:
+      // сообщение, по которому невозможно догадаться, что не так (сообщил
+      // первый посторонний пользователь).
+      const mod = await freshImport(file)
+      if (mod.default === undefined || mod.default === null) {
+        const named = Object.keys(mod).filter((k) => k !== 'default')
+        throw new Error(
+          `${path.relative(process.cwd(), file)}: token modules are read from ` +
+            `the default export, and this file has none` +
+            (named.length
+              ? ` — did you mean "export default" instead of ` +
+                `"export const ${named[0]}"?`
+              : '')
+        )
+      }
+      const raw = mod.default as TokenValues
       const def = col.modes[modeName]
       const parent = i === 0 ? undefined : (def.inherits ?? modeNames[i - 1])
       const parentMode = parent

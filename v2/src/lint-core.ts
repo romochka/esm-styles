@@ -81,6 +81,13 @@ type Match = {
 const rootLabel = (c: { name: string; root: SkeletonNode; rootTagKnown: boolean }): string =>
   c.rootTagKnown && c.root.tag ? c.root.tag : `.${c.name}`
 
+/** Несёт ли место использования свой класс-имя: `<Link className="Link">`
+ *  делает селектор `.Link` рабочим даже для чужого компонента. */
+const carriesOwnClass = (node: SkeletonNode, name: string): boolean =>
+  node.components.some(
+    (u) => u.name === name && (u.open || u.classes?.includes(name))
+  ) || node.children.some((child) => carriesOwnClass(child, name))
+
 /** Используется ли компонент в этом поддереве (на самом узле или ниже). */
 const usesComponent = (node: SkeletonNode, name: string): boolean =>
   node.components.some((u) => u.name === name) ||
@@ -484,6 +491,27 @@ export const lintProject = (
       // все PascalCase-ключи, а компилятор выпустит потомковый селектор
       if (/^[A-Z]/.test(key)) {
         mark(prop.name, 'boundary')
+        // Компонент здесь есть, но границей стилей он не является: своей пары
+        // у него нет, и класс-имя на свой корень он не ставит. Селектор
+        // `.Name` выпустится и не совпадёт ни с чем — молча. Так на сайте
+        // умерли все правила для react-router'овского <Link>.
+        if (
+          !node.unknownTree &&
+          usesComponent(node, key) &&
+          !skeletons.has(key) &&
+          !carriesOwnClass(node, key)
+        ) {
+          warn(
+            file,
+            prop.name,
+            `${component}: "${key}" is used here but is not a style boundary — ` +
+              `it has no pair of its own and does not put the class "${key}" ` +
+              `on its root, so the selector ".${key}" will match nothing. ` +
+              `Give it a pair, pass className="${key}" where it is used, or — ` +
+              `for a library component with a known DOM root — declare it in ` +
+              `the config: renders: { ${key}: 'a' }`
+          )
+        }
         if (!node.unknownTree && !usesComponent(node, key)) {
           warn(
             file,

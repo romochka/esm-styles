@@ -183,3 +183,39 @@ test('kebab в разметке — законно, объектная форм�
   )
   assert.deepEqual(found, [])
 })
+
+test('чужой компонент без своей пары — селектор, который ни с чем не совпадёт', () => {
+  // Так на боевом сайте умерли все правила для react-router'овского <Link>:
+  // компилятор выпустил ".Link", а в DOM там обычный <a> без класса
+  const found = lint({
+    'nav.tsx': `
+      import { Link } from 'react-router'
+      export const Nav = () => (
+        <nav className="Nav"><Link to="/">home</Link></nav>
+      )
+    `,
+    'styles/nav.styles.ts':
+      `export const Nav = {\n` +
+      `  Link: { color: 'red' },\n` +
+      `} satisfies StyleOf<Markup.Nav>\n`,
+  }).map((w) => w.message)
+  assert.equal(found.length, 1)
+  assert.match(found[0], /"Link" is used here but is not a style boundary/)
+  assert.match(found[0], /renders: \{ Link: 'a' \}/)
+})
+
+test('но если класс-имя проставлен в месте использования — молчим', () => {
+  const found = lint({
+    'nav.tsx': `
+      import { Link } from 'react-router'
+      export const Nav = () => (
+        <nav className="Nav"><Link className="Link" to="/">home</Link></nav>
+      )
+    `,
+    'styles/nav.styles.ts':
+      `export const Nav = {\n` +
+      `  Link: { color: 'red' },\n` +
+      `} satisfies StyleOf<Markup.Nav>\n`,
+  }).map((w) => w.message)
+  assert.deepEqual(found, [])
+})

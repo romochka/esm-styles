@@ -177,7 +177,7 @@ export const emitEnv = (project: Project, opts: EmitOptions): EmitResult => {
     .sort()
 
   const refLines = refModules.map(
-    (name) => `declare const ${name}: (typeof import('./${name}'))['default']`
+    (name) => `const ${name}: (typeof import('./${name}'))['default']`
   )
 
   const t = opts.typesImport
@@ -192,13 +192,24 @@ export const emitEnv = (project: Project, opts: EmitOptions): EmitResult => {
 //    A style export is the root node itself: there is no vertex for the root tag.
 //    A node knows itself and its direct children; shortcut paths and unfamiliar tags
 //    pass through the common tail, and the linter sorts them out (warnings).
+//
+// Everything lives inside 'declare global' on purpose. A file with no top-level
+// import or export is a script, and its declarations are global by themselves —
+// but only until someone sets moduleDetection: "force" in tsconfig, which Vite
+// now scaffolds by default. Then this file becomes a module and every global
+// silently disappears, leaving "Cannot find name" with no hint why. A module
+// that explicitly augments the global scope works under either setting.
+
+export {}
+
+declare global {
 
 ${refLines.join('\n')}
 
 type StyleOf<M> = import('${t}').StyleOf<M>
 type GlobalStyle = import('${t}').GlobalStyle
 
-declare namespace Markup {
+namespace Markup {
   type Css = import('${t}').CssProperties
   type CssValue = import('${t}').CssValue
   type Special<S> = import('${t}').SpecialKeys<S>
@@ -236,6 +247,8 @@ declare namespace Markup {
     CssOrNode & Special<S> & AnyTag<Own> & Shortcuts<S>
 
 ${project.styled.map((c) => emitComponent(c, shortcuts)).join('\n\n')}
+}
+
 }
 `
 

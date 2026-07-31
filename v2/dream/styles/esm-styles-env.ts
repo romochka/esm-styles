@@ -8,14 +8,25 @@
 //    A style export is the root node itself: there is no vertex for the root tag.
 //    A node knows itself and its direct children; shortcut paths and unfamiliar tags
 //    pass through the common tail, and the linter sorts them out (warnings).
+//
+// Everything lives inside 'declare global' on purpose. A file with no top-level
+// import or export is a script, and its declarations are global by themselves —
+// but only until someone sets moduleDetection: "force" in tsconfig, which Vite
+// now scaffolds by default. Then this file becomes a module and every global
+// silently disappears, leaving "Cannot find name" with no hint why. A module
+// that explicitly augments the global scope works under either setting.
 
-declare const $device: (typeof import('./$device'))['default']
-declare const $theme: (typeof import('./$theme'))['default']
+export {}
+
+declare global {
+
+const $device: (typeof import('./$device'))['default']
+const $theme: (typeof import('./$theme'))['default']
 
 type StyleOf<M> = import('../../src/types').StyleOf<M>
 type GlobalStyle = import('../../src/types').GlobalStyle
 
-declare namespace Markup {
+namespace Markup {
   type Css = import('../../src/types').CssProperties
   type CssValue = import('../../src/types').CssValue
   type Special<S> = import('../../src/types').SpecialKeys<S>
@@ -302,4 +313,6 @@ declare namespace Markup {
     type h1 = Story.header.h1
     type img = Story.main.img
   }
+}
+
 }

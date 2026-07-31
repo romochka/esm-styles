@@ -83,8 +83,8 @@ export default {
     "moduleResolution": "Bundler"
   },
   // The generated environment (styles/esm-styles-env.ts) declares StyleOf,
-  // Markup and the $-globals as ambient. It has to be in the program, or the
-  // style files will not know any of them.
+  // Markup and the $-globals. It has to be in the program, or the style files
+  // will not know any of them — the symptom is "Cannot find name '$theme'".
   "include": ["**/*.ts", "**/*.tsx"]
 }
 ```
