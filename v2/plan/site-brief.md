@@ -102,11 +102,15 @@ Record, as it happens:
    genuinely wins, where it loses, and who you would and would not recommend it
    to.
 
-Two specific things we want to know, so answer them explicitly:
+**Evidence, not impressions.** Wherever you state that the tool does something
+— especially when you are praising it — point at where you saw it: the file and
+line, the compiled CSS, the command output. A claim you cannot point at is a
+claim you inferred, and inferred behaviour belongs in a separate list of
+"things I assumed were true". This is not distrust; it is the difference
+between a report we can act on and one we have to re-derive.
 
-- **Did you use the bundled agent skill?** The package ships one; `npx
-  esm-styles skill` links it into a project. Did you find it, did you use it,
-  did it help — or did you work from the README and the specification instead?
+One specific thing we want to know, so answer it explicitly:
+
 - **Would you use this on a real project?** Yes or no, and the honest reason.
 
 ## Getting started
@@ -125,6 +129,20 @@ what we need to learn — write it down in FEEDBACK.md and work around it.
 
 Node 23.6 or newer is required.
 ```
+
+## Вопрос вдогонку — только после FEEDBACK.md
+
+```
+One more question, now that you are done: did you find anything in the package
+aimed specifically at an agent rather than at a human reader? If you did — what
+was it, how did you come across it, and did it change how you worked?
+```
+
+Отдельным сообщением и после отзыва, потому что иначе замер портится: спросить
+«нашёл ли ты скилл» в брифе — значит сообщить, что скилл есть. Так и вышло
+в первом круге: вопрос стоял в Job 2, который агент читает до начала работы,
+и там же лежала команда `npx esm-styles skill`. Теперь она описана в README —
+пусть находится оттуда или не находится вовсе.
 
 ---
 
@@ -290,3 +308,30 @@ JSX-через-проп у нас нет и не было (это A5.2, обой
 не подпиралось, оказалось выдуманным — и выдумано оно было в нашу пользу.
 Если бы мы взяли отзыв на веру, в документацию уехала бы несуществующая
 возможность.
+
+---
+
+# Если давать бриф ещё раз
+
+Промпт первого круга оставлен почти как был — сознательно. Четыре находки
+починены **в пакете**, и вписывать их в задание нельзя: подсказка «посмотри на
+`moduleDetection`» или «есть `renders`» превратит следующий прогон из первого
+контакта в проверку исполнительности. Пусть новый агент спотыкается сам —
+интересен не список известных ям, а тот слой, что открылся под ними.
+
+Изменено ровно две вещи, и обе про метод:
+
+- **вопрос про скилл вынесен из брифа** — см. выше, он сам себе отвечал;
+- **добавлено требование ссылки** на файл, строку или вывод команды для любого
+  утверждения о поведении инструмента. Призывать к честности бессмысленно:
+  выдумка про полиморфные компоненты была честной, агент в неё верил. Работает
+  не призыв, а невозможность сослаться.
+
+**Чего повторный прогон уже не измерит.** Как только сайт опубликован и стоит
+в `homepage` пакета, документация перестаёт быть отсутствующей: npm покажет
+ссылку сам, без всякого «пойти поискать». Замер «хватает ли README и NOTATION,
+чтобы построить настоящее» повторить больше нельзя — он был одноразовым по
+устройству. Следующий круг отвечает на другой вопрос: **хватает ли того, что мы
+написали для человека**. Это тоже стоит знать, но задание тогда должно быть
+другим — не сайт (он уже есть), а какой-нибудь чужой маленький проект на пакете,
+с прежним Job 2.
