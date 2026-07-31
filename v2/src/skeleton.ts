@@ -231,6 +231,52 @@ const readClasses = (initializer: ts.Node): ClassRead => {
   return out
 }
 
+/**
+ * Разметку часто собирают в переменной перед возвратом:
+ *
+ *   const center = mobile ? <button className="current"/> : <span className="current"/>
+ *   …
+ *   <div className="pager">{center}</div>
+ *
+ * Для `className` мы по таким const'ам уже ходим (`readClassExpr`); здесь то же
+ * правило для самой разметки. Идём только по узлам, которые и так означают
+ * «здесь будет элемент»: скобки, тернарник, `&&`, `||`. Внутрь вызовов
+ * и обращений к свойствам не заходим — там переменная значит что угодно,
+ * только не место в дереве, и втащить оттуда чужой JSX означало бы соврать
+ * о разметке. Остальное, как и раньше, разбирает collectJsxIn.
+ */
+const throughConsts = (expr: ts.Expression, seen: Set<string>): ts.Node[] => {
+  if (ts.isParenthesizedExpression(expr))
+    return throughConsts(expr.expression, seen)
+  if (ts.isIdentifier(expr)) {
+    const sf = expr.getSourceFile()
+    const key = `${sf.fileName}::${expr.text}`
+    if (seen.has(key)) return []
+    seen.add(key)
+    const init = constInitializer(sf, expr.text)
+    return init ? throughConsts(init, seen) : []
+  }
+  if (ts.isConditionalExpression(expr))
+    return [
+      ...throughConsts(expr.whenTrue, seen),
+      ...throughConsts(expr.whenFalse, seen),
+    ]
+  if (ts.isBinaryExpression(expr)) {
+    const kind = expr.operatorToken.kind
+    if (kind === ts.SyntaxKind.AmpersandAmpersandToken)
+      return throughConsts(expr.right, seen) // слева условие
+    if (
+      kind === ts.SyntaxKind.BarBarToken ||
+      kind === ts.SyntaxKind.QuestionQuestionToken
+    )
+      return [
+        ...throughConsts(expr.left, seen),
+        ...throughConsts(expr.right, seen),
+      ]
+  }
+  return [expr]
+}
+
 /** Находит JSX-элементы верхнего уровня внутри произвольного выражения
  *  ({cond && <el/>}, {list.map(() => <el/>)}, …), не заходя внутрь них. */
 const collectJsxIn = (
@@ -360,7 +406,8 @@ const visitJsxChild = (child: ts.Node, parent: SkeletonNode): void => {
       return
     }
     const found: (ts.JsxElement | ts.JsxSelfClosingElement)[] = []
-    collectJsxIn(child.expression, found)
+    for (const node of throughConsts(child.expression, new Set()))
+      collectJsxIn(node, found)
     for (const el of found) attachElement(el, parent)
   }
 }
@@ -439,7 +486,8 @@ const slotsOfChildren = (jsx: ts.Node): JsxEl[][] => {
     }
     if (ts.isJsxExpression(child) && child.expression) {
       const found: JsxEl[] = []
-      collectJsxIn(child.expression, found)
+      for (const node of throughConsts(child.expression, new Set()))
+        collectJsxIn(node, found)
       if (found.length) slots.push(found)
     }
   }

@@ -264,3 +264,46 @@ test('носитель ниже корня не мешает', () => {
   assert.equal(c.root.tag, 'div')
   assert.equal(c.rootTagKnown, true)
 })
+
+test('разметка, собранная в const, попадает в скелет', () => {
+  const [story] = extract(
+    `
+      export const Story = ({ mobile }: { mobile?: boolean }) => {
+        const center = mobile
+          ? <button className="current">x</button>
+          : <span className="current">x</span>
+        const tail = <em className="tail" />
+        return (
+          <article className="Story">
+            <div className="pager">
+              {center}
+              {tail}
+            </div>
+          </article>
+        )
+      }
+  `)
+  const pager = story.root.children[0]
+  assert.deepEqual(pager.classes, ['pager'])
+  assert.deepEqual(
+    pager.children.map((c) => `${c.tag}.${c.classes.join('.')}`).sort(),
+    ['button.current', 'em.tail', 'span.current']
+  )
+})
+
+test('в вызовы и свойства за разметкой не заходим', () => {
+  const [story] = extract(
+    `
+      const icons = { star: <i className="star" /> }
+      const render = () => <b className="bold" />
+      export const Story = () => (
+        <article className="Story">
+          <div className="box">{icons.star}{render()}</div>
+        </article>
+      )
+  `)
+  const box = story.root.children[0]
+  // переменная внутри вызова или обращения к свойству значит что угодно —
+  // притащить оттуда JSX означало бы соврать о разметке
+  assert.deepEqual(box.children, [])
+})
