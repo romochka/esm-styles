@@ -17,7 +17,7 @@
 import path from 'node:path'
 import ts from 'typescript'
 import { diskHost, type SourceHost } from './host.ts'
-import type { Project } from './pipeline.ts'
+import type { Project, ProjectComponent } from './pipeline.ts'
 import type { SkeletonNode } from './skeleton.ts'
 import {
   cssPropertyNames,
@@ -543,6 +543,42 @@ export const lintProject = (
         }
       }
     }
+  }
+
+  // Класс, написанный в разметке camelCase'ом, до CSS не доживает: компилятор
+  // приводит имена к kebab-case (`isLoading` → `.is-loading`), а в DOM
+  // остаётся то, что написано. Объектной формы `cl` это не касается — там
+  // ту же kebab-форму ставит сам `cl`; речь о строковых литералах.
+  const kebab = (name: string): string =>
+    /^[A-Z]/.test(name)
+      ? name
+      : name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)
+
+  const checkLiteralClasses = (
+    component: ProjectComponent,
+    node: SkeletonNode,
+    file: string
+  ): void => {
+    for (const written of node.literalClasses ?? []) {
+      if (kebab(written) === written) continue
+      warn(
+        file,
+        undefined,
+        `${component.name}: the class "${written}" is written in the markup ` +
+          `as it is, but in CSS it becomes ".${kebab(written)}" — the rule ` +
+          `will not match. Write "${kebab(written)}" in the markup, or pass ` +
+          `the class through the object form of cl`,
+        'error'
+      )
+    }
+    for (const child of node.children) checkLiteralClasses(component, child, file)
+  }
+  for (const component of project.styled) {
+    checkLiteralClasses(
+      component,
+      component.root,
+      path.join(opts.appRoot, component.source)
+    )
   }
 
   const styleFiles = host

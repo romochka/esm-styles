@@ -141,3 +141,45 @@ test('ключи размечаются по смыслу — тем же раз
   assert.equal(seen.get('Byline'), 'boundary')
   assert.equal(seen.get("':hover'"), 'special')
 })
+
+test('класс, написанный в разметке camelCase, до CSS не доживает', () => {
+  // компилятор кебабит имена (isLoading → .is-loading), а в DOM остаётся
+  // написанное: правило не совпадёт ни с чем, и молчать об этом нельзя
+  const found = errors(
+    lint({
+      'card.tsx': `
+        export const Card = () => (
+          <article className="Card isLoading">
+            <header><h1>title</h1></header>
+          </article>
+        )
+      `,
+      'styles/card.styles.ts':
+        `export const Card = {\n` +
+        `  isLoading: { opacity: 0.5 },\n` +
+        `} satisfies StyleOf<Markup.Card>\n`,
+    })
+  )
+  assert.equal(found.length, 1)
+  assert.match(found[0], /"isLoading".*"\.is-loading"/)
+})
+
+test('kebab в разметке — законно, объектная форма cl — тоже', () => {
+  const found = errors(
+    lint({
+      'card.tsx': `
+        export const Card = ({ isLoading }: { isLoading: boolean }) => (
+          <article className={cl('Card', { isLoading })}>
+            <div className="side-content" />
+          </article>
+        )
+      `,
+      'styles/card.styles.ts':
+        `export const Card = {\n` +
+        `  isLoading: { opacity: 0.5 },\n` +
+        `  sideContent: { color: 'red' },\n` +
+        `} satisfies StyleOf<Markup.Card>\n`,
+    })
+  )
+  assert.deepEqual(found, [])
+})

@@ -33,6 +33,7 @@ const cloneNode = (node: SkeletonNode): SkeletonNode => ({
     open: u.open,
   })),
   free: node.free,
+  literalClasses: node.literalClasses ? [...node.literalClasses] : undefined,
   openClasses: node.openClasses,
   unknownTree: node.unknownTree,
   slot: node.slot,

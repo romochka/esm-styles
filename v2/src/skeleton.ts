@@ -34,6 +34,10 @@ export type SkeletonNode = {
   openClasses: boolean
   /** элемент, в который рендерятся {children} владельца */
   slot: boolean
+  /** классы, написанные в разметке строкой, как они там написаны. В CSS
+   *  класс попадает в kebab-форме, а сюда — в исходной; расхождение значит,
+   *  что правило не совпадёт ни с чем (см. линтер). */
+  literalClasses?: string[]
 }
 
 export type ComponentSkeleton = {
@@ -56,8 +60,10 @@ const isClassWord = (c: string): boolean => /^[A-Za-z][A-Za-z0-9-]*$/.test(c)
 
 const words = (text: string): string[] => text.split(/\s+/).filter(Boolean)
 
-/** Результат разбора className: что прочлось и всё ли прочлось. */
-export type ClassRead = { words: string[]; open: boolean }
+/** Результат разбора className: что прочлось и всё ли прочлось.
+ *  `literal` — слова из строковых литералов, как они написаны: их форма
+ *  и есть та, что окажется в DOM, и её нужно сверить с формой в CSS. */
+export type ClassRead = { words: string[]; open: boolean; literal: string[] }
 
 /** Инициализатор переменной с таким именем в файле (классы часто собирают
  *  в const перед return). */
@@ -111,14 +117,18 @@ const readClassExpr = (
     return
   }
   if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
-    out.words.push(...words(node.text))
+    const found = words(node.text)
+    out.words.push(...found)
+    out.literal.push(...found)
     return
   }
   if (ts.isTemplateExpression(node)) {
     out.words.push(...words(node.head.text))
+    out.literal.push(...words(node.head.text))
     for (const span of node.templateSpans) {
       readClassExpr(span.expression, out, seen)
       out.words.push(...words(span.literal.text))
+      out.literal.push(...words(span.literal.text))
     }
     return
   }
@@ -203,9 +213,10 @@ const readClassExpr = (
 
 /** Классы из значения атрибута className (и признак слепоты). */
 const readClasses = (initializer: ts.Node): ClassRead => {
-  const out: ClassRead = { words: [], open: false }
+  const out: ClassRead = { words: [], open: false, literal: [] }
   readClassExpr(initializer, out, new Set())
   out.words = [...new Set(out.words)].filter(isClassWord).map(kebabToCamel)
+  out.literal = [...new Set(out.literal)].filter(isClassWord)
   return out
 }
 
@@ -225,6 +236,9 @@ const collectJsxIn = (
 export const mergeNode = (target: SkeletonNode, source: SkeletonNode): void => {
   for (const cls of source.classes)
     if (!target.classes.includes(cls)) target.classes.push(cls)
+  for (const cls of source.literalClasses ?? [])
+    if (!target.literalClasses?.includes(cls))
+      target.literalClasses = [...(target.literalClasses ?? []), cls]
   for (const usage of source.components) {
     const existing = target.components.find((u) => u.name === usage.name)
     if (!existing) target.components.push(usage)
@@ -278,7 +292,7 @@ const attachElement = (
         slot = content
     }
     // className места использования — для карты renders
-    let read: ClassRead = { words: [], open: false }
+    let read: ClassRead = { words: [], open: false, literal: [] }
     for (const attr of opening.attributes.properties) {
       if (
         ts.isJsxAttribute(attr) &&
@@ -357,6 +371,9 @@ const buildNode = (
     if (attrName === 'className' && attr.initializer) {
       const read = readClasses(attr.initializer)
       node.classes.push(...read.words)
+      if (read.literal.length) {
+        node.literalClasses = [...(node.literalClasses ?? []), ...read.literal]
+      }
       node.openClasses = node.openClasses || read.open
     }
     // зона контента: внутренняя разметка принципиально неизвестна

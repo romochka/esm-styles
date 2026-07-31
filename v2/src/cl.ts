@@ -10,6 +10,18 @@
 //
 // Это не магия и не исключение в компиляторе: имена классов в объектной форме
 // — обычные ключи объекта, их видно в исходнике.
+//
+// Ключи объекта приводятся к kebab-case — ровно так же, как компилятор
+// приводит их в селекторе. Иначе `cl({ isNavigating })` поставил бы в DOM
+// `isNavigating`, а CSS ждал бы `.is-navigating`, и правило не совпало бы
+// ни с чем. PascalCase сохраняется: это граница компонента, а не класс.
+
+/** То же преобразование, что и в компиляторе (compile-css.ts): camelCase →
+ *  kebab-case, PascalCase — как есть. Одно имя, две формы: в коде и в CSS. */
+const kebab = (name: string): string =>
+  /^[A-Z]/.test(name)
+    ? name
+    : name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)
 
 type ofClassObject = {
   [key: string]: boolean | string | number | undefined | null
@@ -47,7 +59,7 @@ function classList(args: ofClassValue[]): string[] | undefined {
       // Handle object case
       for (const [key, value] of Object.entries(arg)) {
         if (value === true) {
-          processedClasses.push(key)
+          processedClasses.push(kebab(key))
         } else if (value && typeof value !== 'boolean') {
           processedClasses.push(value)
         }

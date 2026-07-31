@@ -277,6 +277,14 @@ level of indirection through a `const`:
 Here `Story`, `urgent`, `archive` are known: they are written as bare keys,
 they autocomplete, and a typo (`argive`) is red.
 
+**A class name lives in two forms**: camelCase in the code — where the types
+and autocompletion see it — and kebab-case in CSS (`sideContent` →
+`.side-content`). So the kebab form is the one that must reach the DOM. The
+object form of `cl` converts its keys itself, by exactly the same rule as the
+compiler; a class written in the markup as a string is written kebab by the
+author (`className="side-content"`). camelCase in a string literal is a linter
+**error**: the rule for it will compile, but will match nothing.
+
 **Classes the compiler does not see.** If `className` holds an expression that
 cannot be reduced to literals, the compiler declares that the list of classes
 of **this element** is unknown to it, and the node's class space opens up:
