@@ -78,6 +78,11 @@ type Match = {
 
 /** Как называть корень в тексте сообщений: тегом, если он известен,
  *  иначе классом-именем компонента. */
+/** Классы скелета лежат в camel-форме; в квотированном ключе автор волен
+ *  написать kebab ('.search-page-size'), и это тот же класс. */
+const camel = (name: string): string =>
+  name.replace(/-([a-z0-9])/g, (_, c: string) => c.toUpperCase())
+
 const rootLabel = (c: { name: string; root: SkeletonNode; rootTagKnown: boolean }): string =>
   c.rootTagKnown && c.root.tag ? c.root.tag : `.${c.name}`
 
@@ -410,7 +415,30 @@ export const lintProject = (
       // '.класс-тёзка-тега' — класс текущего узла
       if (key.startsWith('.')) {
         mark(prop.name, 'class')
-        cov.classes.add(`${nodePath.join(' > ')}::${key.slice(1)}`)
+        const cls = key.slice(1)
+        cov.classes.add(`${nodePath.join(' > ')}::${cls}`)
+        // Голый класс, которого нет в разметке, краснеет у tsc: в типах узла
+        // он просто неизвестный ключ. Квотированный — не краснеет: '.x' для
+        // типов обычный спец-ключ, и место ему не проверяет никто. А именно
+        // в квотированную форму мы и отправляем, когда имя класса совпадает
+        // с тегом или свойством, — то есть каноническая форма оказывается
+        // непроверяемой, если промолчать здесь.
+        if (
+          !loose &&
+          !node.free &&
+          !node.unknownTree &&
+          !node.openClasses &&
+          !node.classes.includes(cls) &&
+          !node.classes.includes(camel(cls))
+        ) {
+          warn(
+            file,
+            prop.name,
+            `${component}: the class "${cls}" is not on ` +
+              `${nodePath.join(' > ')} in the markup, so "${key}" will ` +
+              `match nothing`
+          )
+        }
         walkStyle(value, node, nodePath, component, file, loose)
         continue
       }

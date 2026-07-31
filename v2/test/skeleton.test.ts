@@ -307,3 +307,34 @@ test('в вызовы и свойства за разметкой не захо�
   // притащить оттуда JSX означало бы соврать о разметке
   assert.deepEqual(box.children, [])
 })
+
+test('ранние возвраты — варианты одного места, а не один корень', () => {
+  const [option] = extract(`
+    export const Option = ({ active, href }: { active?: boolean; href?: string }) => {
+      if (!active && !href) return null
+      if (active) return <span className="option active">a</span>
+      if (!href) return <span className="option disabled">d</span>
+      return <a className="option" href={href}>l</a>
+    }
+  `)
+  // прозрачный: класса-имени нет — все ветки вклеятся владельцу
+  assert.equal(option.styled, false)
+  assert.equal(option.root.tag, '#fragment')
+  assert.deepEqual(
+    option.root.children.map((c) => `${c.tag}.${c.classes.join('.')}`).sort(),
+    ['a.option', 'span.option.active.disabled']
+  )
+})
+
+test('носитель класса-имени ищется по всем ветвям', () => {
+  const [box] = extract(`
+    export const Box = ({ wide }: { wide?: boolean }) => {
+      if (wide) return <section className="Box wide"><p>x</p></section>
+      return <section className="Box"><em>y</em></section>
+    }
+  `)
+  assert.equal(box.styled, true)
+  assert.equal(box.root.tag, 'section')
+  assert.deepEqual(box.root.classes, ['wide'])
+  assert.deepEqual(box.root.children.map((c) => c.tag).sort(), ['em', 'p'])
+})

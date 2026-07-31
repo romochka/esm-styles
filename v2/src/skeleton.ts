@@ -580,13 +580,21 @@ const forwardedTo = (alternatives: JsxEl[]): BoundarySearch => {
 }
 
 const findBoundary = (
-  rootJsx: ts.JsxElement | ts.JsxSelfClosingElement | ts.JsxFragment,
+  roots: (ts.JsxElement | ts.JsxSelfClosingElement | ts.JsxFragment)[],
   name: string,
   known: ReadonlySet<string>
 ): BoundarySearch => {
-  let level: JsxEl[][] = ts.isJsxFragment(rootJsx)
-    ? slotsOfChildren(rootJsx)
-    : [[rootJsx]]
+  // корни-элементы — варианты одного места, поэтому в одном слоте;
+  // фрагмент раскрывается в свои места, как и раньше
+  const alternatives = roots.filter(
+    (r): r is JsxEl => !ts.isJsxFragment(r)
+  )
+  let level: JsxEl[][] = [
+    ...(alternatives.length ? [alternatives] : []),
+    ...roots
+      .filter((r) => ts.isJsxFragment(r))
+      .flatMap((r) => slotsOfChildren(r)),
+  ]
 
   while (level.length) {
     const bearing = level.filter((slot) =>
@@ -634,20 +642,44 @@ const unwrapHoc = (expr: ts.Expression): FunctionLike | undefined => {
   return undefined
 }
 
+/**
+ * Все корни компонента. Их бывает несколько: ранние возвраты — это тот же
+ * «одно место, разные варианты», что и `href ? <a> : <button>`, только
+ * записанный через `if`. Взять один (раньше — последний) значит потерять
+ * остальные ветки: у switch-опции так терялись оба `<span>`, и оставалась
+ * только ссылка.
+ *
+ * `return null` корнем не считается — unwrapJsx его отсеивает.
+ */
 const findRootJsx = (
   fn: FunctionLike
-): ts.JsxElement | ts.JsxSelfClosingElement | ts.JsxFragment | undefined => {
+): (ts.JsxElement | ts.JsxSelfClosingElement | ts.JsxFragment)[] => {
   const body = fn.body
-  if (!body) return undefined
-  if (ts.isBlock(body)) {
-    for (const statement of body.statements) {
-      if (ts.isReturnStatement(statement) && statement.expression) {
-        return unwrapJsx(statement.expression)
-      }
-    }
-    return undefined
+  if (!body) return []
+  if (!ts.isBlock(body)) {
+    const jsx = unwrapJsx(body)
+    return jsx ? [jsx] : []
   }
-  return unwrapJsx(body)
+  const out: (ts.JsxElement | ts.JsxSelfClosingElement | ts.JsxFragment)[] = []
+  const visit = (node: ts.Node): void => {
+    if (ts.isReturnStatement(node)) {
+      if (node.expression) {
+        const jsx = unwrapJsx(node.expression)
+        if (jsx) out.push(jsx)
+      }
+      return
+    }
+    // вложенная функция возвращает своё, а не корень компонента
+    if (
+      ts.isFunctionDeclaration(node) ||
+      ts.isFunctionExpression(node) ||
+      ts.isArrowFunction(node)
+    )
+      return
+    node.forEachChild(visit)
+  }
+  visit(body)
+  return out
 }
 
 /** Извлекает скелеты всех PascalCase-компонентов файла, возвращающих JSX. */
@@ -699,14 +731,11 @@ export const extractComponents = (
   const skeletons: ComponentSkeleton[] = []
   for (const { name, fn } of candidates) {
     if (!/^[A-Z]/.test(name)) continue
-    let jsx:
-      | ts.JsxElement
-      | ts.JsxSelfClosingElement
-      | ts.JsxFragment
-      | undefined = findRootJsx(fn)
-    if (!jsx) continue
+    const roots = findRootJsx(fn)
+    if (!roots.length) continue
+    const jsx = roots[0]
 
-    const found = findBoundary(jsx, name, known)
+    const found = findBoundary(roots, name, known)
 
     if (found.kind === 'forwarded') {
       // Класс-имя компонента отдан обёртке (<Resizer className='Island'>).
@@ -747,13 +776,15 @@ export const extractComponents = (
 
     if (found.kind === 'none') {
       // класса-имени нет нигде — компонент прозрачен: его разметка вклеится
-      // в скелет владельца (обычная точка сборки, не граница стилей)
-      const plain = !ts.isJsxFragment(jsx) && !isComponentEl(jsx)
+      // в скелет владельца (обычная точка сборки, не граница стилей).
+      // Несколько корней (ранние возвраты) — это варианты одного места,
+      // и вклеиваются они все: фрагмент как раз и значит «несколько мест»
+      const plain =
+        roots.length === 1 && !ts.isJsxFragment(jsx) && !isComponentEl(jsx)
       const root = plain ? buildNode(jsx) : emptyNode('#fragment')
       if (!root) continue
       if (!plain) {
-        const children = ts.isJsxFragment(jsx) ? jsx.children : [jsx]
-        for (const child of children) visitJsxChild(child, root)
+        for (const r of roots) visitJsxChild(r, root)
       }
       skeletons.push({ name, root, styled: false, rootTagKnown: true })
       continue
