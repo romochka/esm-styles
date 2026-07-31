@@ -166,3 +166,94 @@ Node 23.6 or newer is required.
 правило через неделю и не бросит из-за неудобства. На вопросы вкуса его отзыв
 — слабое свидетельство; на вопросы «понятно/непонятно» и «работает/не
 работает» — сильное.
+
+---
+
+# Что вышло: круг первый
+
+Сайт собрал Gemini 3.1 Pro, за ~15 минут, по опубликованной alpha.7 и без
+нашего участия. Сайт работает и выглядит прилично. Но интереснее то, что он
+вскрыл, — четыре правки, из них три такие, которых изнутри было не увидеть.
+
+1. **Окружение теряло глобалы при `moduleDetection: "force"`** — а это то, что
+   Vite ставит в сгенерированный tsconfig по умолчанию. Файл без импортов
+   и экспортов глобален сам по себе, но ровно до тех пор, пока кто-то
+   не объявил все файлы модулями; после этого `$theme` и `StyleOf` исчезают,
+   а ошибка выглядит как «Cannot find name», без намёка на причину. Агент
+   выкрутился двумя костылями: `moduleDetection: auto` и `/// reference`.
+   Починено в корне: окружение — модуль, явно расширяющий глобальную область.
+   Проверено на его же проекте, в его ломавшейся конфигурации: 53 ошибки → 0.
+
+2. **Модуль токенов без `export default`** падал глубоко внутри на «Cannot
+   convert undefined or null to object», не назвав файл. Теперь называет файл
+   и угадывает причину.
+
+3. **Мёртвая граница компонента** — находка из чтения его кода, а не из отзыва.
+   Правила для react-router'овского `<Link>` компилировались в `.Link`,
+   который не может совпасть ни с чем: `Link` рендерит обычный `<a>`. Все
+   правила навигации были мертвы **при чистом линтере**. Сайт выглядел целым
+   только потому, что агент на всякий случай написал рядом дублирующее правило
+   для `a` — то есть чувствовал неладное, но подтверждения не получил.
+
+4. **Скилл объяснял запрет и молчал о выходе.** Агент подтвердил, что скиллом
+   пользовался, и назвал границу компонента среди усвоенного — «почему нельзя
+   застилить класс на Link снаружи». Понял, согласился и всё равно упёрся:
+   про `renders` в SKILL.md не было ни слова. Общий урок: рядом с ограничением
+   обязан стоять способ с ним жить, иначе понимание останавливает, но не
+   направляет.
+
+Отдельно про находимость: скилл он нашёл, **раскопав тарбол** вручную, а не
+через `npx esm-styles skill`. Штатный путь не сломан — о нём просто негде было
+узнать вовремя.
+
+# Круг второй
+
+Проверяем уже сами исправления. Методика: разделить по тому, что чем
+проверяется.
+
+**Про костыли в tsconfig — сказать прямо.** Ничто и никогда не подтолкнёт
+снять обходной путь, который не мешает жить; просить «проверь, не стали ли они
+лишними» значит проверять память агента о своих заметках, а не наш инструмент.
+
+**Про мёртвые правила — вслепую.** Ни слова про `Link`, ни слова про `renders`:
+только «обнови и почини то, что скажет линтер». Хватит ли одного сообщения,
+чтобы дойти до `renders`, — это и есть проверка сообщения. Оба исхода полезны;
+если заплутает, переписывать надо сообщение, а не агента.
+
+И не упоминать, что правки сделаны по его отзыву: иначе он станет угадывать
+наш замысел вместо того, чтобы пользоваться инструментом как пользователь.
+
+## The prompt
+
+```
+A new version of esm-styles is out. Update the site to it:
+
+    npm i -D esm-styles@next     # 2.0.0-alpha.8
+
+Two things to do.
+
+1. The generated environment no longer needs the workarounds you had to add
+   for it. In tsconfig.app.json set "moduleDetection" back to "force" (the
+   value Vite scaffolds by default), and remove the
+   /// <reference path="./styles/esm-styles-env.ts" /> line from src/env.d.ts.
+   Regenerate with `npx esm-styles gen` and confirm `tsc` is still clean.
+
+2. Run `npx esm-styles lint` and fix everything it reports. Do not work around
+   the warnings — fix the cause. Verify your fix actually changed the compiled
+   CSS and, where it is visible, the rendered page.
+
+Then make sure `npm run build` still passes and the site looks the same or
+better than before.
+
+Finally, write FEEDBACK-2.md answering three questions:
+
+- For each thing the linter reported: was its message enough on its own to
+  know what to do, or did you have to look elsewhere? If you looked elsewhere,
+  where — the README, NOTATION.md, the bundled skill, the web?
+- Was anything it told you to do wrong, or worse than an alternative you would
+  have preferred?
+- Anything else that got in your way this time.
+```
+
+«Не обходи предупреждения, чини причину» — намеренно: в прошлый раз он именно
+обошёл, дописав дублирующее правило, и молчаливый линтер это позволил.
