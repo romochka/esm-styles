@@ -17,6 +17,20 @@
         "/Users/romochka/Multiverse/truestory-newstyles/packages/web"
       ],
       "port": 5173
+    },
+    {
+      "name": "truestory-web-5174",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "dev",
+        "--prefix",
+        "/Users/romochka/Multiverse/truestory-newstyles/packages/web",
+        "--",
+        "--port",
+        "5174"
+      ],
+      "port": 5174
     }
   ]
 }

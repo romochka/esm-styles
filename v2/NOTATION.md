@@ -168,21 +168,30 @@ just less precise. That happens in three cases:
   is `.Btn`;
 - the tag arrives as a prop (`as: Component = 'section'`) — the tree beneath
   it is known and checked, only the tag name is not;
-- the class is handed to someone else's component (`<Resizer className="Island">`).
-  Here the tree is unknown too: how many levels of its own markup the wrapper
-  inserts between the class and our children is known only to it. Guessing is
-  not allowed — this is the single place where we would have to look up. So
-  **the root is declared open**: the selector is `.Island`, there is no tree,
-  and the linter makes no structural claims. The grammar stays ordinary though
-  — a tag is still a direct child, a class is still on the current element;
-  property values are checked.
-  (This is not a content zone: there the keys describe someone else's markup
-  inside, here they describe our own, just at an unknown depth.)
+- the class is handed to a wrapper (`<Resizer className="Island">`). The class
+  lands on the wrapper's root, and our markup goes into its `{children}` —
+  so between `.Island` and our own first element there are as many levels as
+  the wrapper puts there. The tag belongs to the wrapper (and often arrives
+  as its own `as` prop), so it does not go into the selector.
 
-The last case is not a defeat but the author's choice: if typing is wanted, it
-is enough to stop handing the class outside
-(`<Resizer><section className="Island">…`), and it comes back on its own,
-without a single change in the compiler.
+  If the wrapper is **from the project**, its markup is known: the compiler
+  takes its skeleton, splices our markup into the `{children}` slot, and the
+  path is restored in full — `.Island > div > section > …`, checked like any
+  other. Nothing is guessed and nothing is looked up: the levels are read from
+  the wrapper, downwards, as always.
+
+If the wrapper is a library component, or has no `{children}`, or the place
+holds several different wrappers (`cond ? <A> : <B>`) — the tree really is
+unknowable, and then **the root is declared open**: the selector is `.Island`,
+there is no tree, and the linter makes no structural claims. The grammar stays
+ordinary though — a tag is still a direct child, a class is still on the
+current element; property values are checked.
+(This is not a content zone: there the keys describe someone else's markup
+inside, here they describe our own, just at an unknown depth.)
+
+Even that is not a defeat but the author's choice: it is enough to stop handing
+the class outside (`<Resizer><section className="Island">…`), and typing comes
+back on its own, without a single change in the compiler.
 
 ## Paths and shortcuts
 

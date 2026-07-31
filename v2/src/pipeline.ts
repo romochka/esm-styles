@@ -169,12 +169,20 @@ export const loadProject = (
   const resolved = new Map<ProjectComponent, SkeletonNode>()
 
   /** Вклейка JSX-детей места использования в слот прозрачной обёртки. */
-  const spliceSlot = (sub: SkeletonNode, content: SkeletonNode): void => {
+  const spliceSlot = (
+    sub: SkeletonNode,
+    content: SkeletonNode,
+    /** кто оборачивает и где им пользуются — без этого warning не с чем сверить */
+    wrapper: string,
+    wrapperSource: string,
+    usedIn: string
+  ): void => {
     const target = findSlot(sub)
     if (!target) {
       console.warn(
-        `warning: the transparent component has no {children} slot, ` +
-          `so the children passed to it did not reach the skeleton`
+        `warning: <${wrapper}> (${wrapperSource}) renders no {children}, ` +
+          `so the markup given to it in ${usedIn} did not reach the skeleton — ` +
+          `rules for that markup will not be checked`
       )
       return
     }
@@ -219,7 +227,8 @@ export const loadProject = (
         continue
       }
       const sub = cloneNode(resolveComponent(entry))
-      if (usage.slot) spliceSlot(sub, usage.slot)
+      if (usage.slot)
+        spliceSlot(sub, usage.slot, usage.name, entry.source, fromSource)
       if (sub.tag === '#fragment') {
         node.free = node.free || sub.free
         for (const boundary of sub.components)
@@ -234,14 +243,60 @@ export const loadProject = (
     for (const child of node.children) inlineTransparent(child, fromSource)
   }
 
+  /**
+   * Класс-имя отдан обёртке: `<Resizer className='Island'>`. Класс лежит
+   * на корне обёртки, наша разметка — в её {children}, а всё, что между, —
+   * это её собственное дерево. Обёртка из проекта, значит дерево известно:
+   * берём её скелет и вклеиваем в его слот нашу разметку.
+   *
+   * Тег корня остаётся неизвестным: он принадлежит обёртке (и часто приходит
+   * пропом `as`), поэтому в селектор идёт только `.Name`.
+   *
+   * Возвращает undefined там, где разворачивать нечего — обёртка
+   * библиотечная, разметки в ней не видно или у неё нет {children};
+   * тогда остаётся прежняя слепота.
+   */
+  const unwrapForwarded = (
+    entry: ProjectComponent
+  ): SkeletonNode | undefined => {
+    const forwarded = entry.forwarded
+    if (!forwarded) return undefined
+    const target = resolveUsageTarget(forwarded.to, entry.source)
+    if (!target) return undefined
+    const root = cloneNode(resolveComponent(target))
+    if (forwarded.content) {
+      const content = cloneNode(forwarded.content)
+      // содержимое — наше, и резолвится в НАШЕМ файле; дерево обёртки уже
+      // развёрнуто в её собственном
+      inlineTransparent(content, entry.source)
+      if (!findSlot(root)) {
+        console.warn(
+          `warning: <${forwarded.to}> (${target.source}) renders no {children}, ` +
+            `so the markup of ${entry.name} (${entry.source}) did not reach ` +
+            `the skeleton — its rules will not be checked`
+        )
+        return undefined
+      }
+      spliceSlot(root, content, forwarded.to, target.source, entry.source)
+    }
+    // класс обёртки живёт в её собственной паре — здесь он только шумел бы
+    // в покрытии
+    root.classes = root.classes.filter((c) => c !== target.name)
+    root.openClasses = root.openClasses || forwarded.open
+    return root
+  }
+
   const resolveComponent = (entry: ProjectComponent): SkeletonNode => {
     if (resolved.has(entry)) return resolved.get(entry)!
     if (resolving.has(entry)) {
       throw new Error(`Cycle of transparent subcomponents through ${entry.name}`)
     }
     resolving.add(entry)
-    const root = cloneNode(entry.root)
-    inlineTransparent(root, entry.source)
+    let root = unwrapForwarded(entry)
+    if (!root) {
+      root = cloneNode(entry.root)
+      inlineTransparent(root, entry.source)
+    }
     resolving.delete(entry)
     resolved.set(entry, root)
     return root

@@ -50,6 +50,17 @@ export type ComponentSkeleton = {
   /** тег корня известен → селектор `tag.Name`; иначе `.Name`
    *  (полиморфный корень или класс, отданный чужому компоненту) */
   rootTagKnown: boolean
+  /** класс-имя отдан обёртке: она кладёт его на СВОЙ корень, а нашу разметку
+   *  рендерит в своём {children}. Дерево между `.Name` и разметкой — дерево
+   *  обёртки; конвейер достаёт его, если обёртка из проекта. */
+  forwarded?: {
+    /** имя обёртки, как написано в JSX */
+    to: string
+    /** наша разметка — то, что уйдёт в её {children} */
+    content?: SkeletonNode
+    /** className места использования не сводится к литералам */
+    open: boolean
+  }
 }
 
 const kebabToCamel = (s: string): string =>
@@ -466,7 +477,14 @@ const isDynamicTag = (el: JsxEl, known: ReadonlySet<string>): boolean =>
 
 type BoundarySearch =
   | { kind: 'element'; node: SkeletonNode; tagKnown: boolean }
-  | { kind: 'forwarded' }
+  | {
+      kind: 'forwarded'
+      to: string
+      content?: SkeletonNode
+      open: boolean
+    }
+  /** класс отдан, но кому — не разобрать: дерева не будет */
+  | { kind: 'blind' }
   | { kind: 'none' }
 
 /**
@@ -481,6 +499,38 @@ type BoundarySearch =
  * корня нет: какой из них считать началом дерева, знает только автор.
  * Носитель ниже найденного корня не мешает: он уже внутри дерева.
  */
+/**
+ * Класс ушёл на обёртку. Запоминаем, на какую и с какой разметкой: если она
+ * из проекта, её дерево нам известно, и конвейер восстановит путь от `.Name`
+ * до нашей разметки целиком.
+ *
+ * Несколько альтернатив в одном месте (`cond ? <A/> : <B/>`) — обёртки разные,
+ * а дерево у них общим быть не обязано; тут по-прежнему остаётся слепота.
+ */
+const forwardedTo = (alternatives: JsxEl[]): BoundarySearch => {
+  if (alternatives.length !== 1) return { kind: 'blind' }
+  const el = alternatives[0]
+  const opening = ts.isJsxElement(el) ? el.openingElement : el
+  let open = false
+  for (const attr of opening.attributes.properties) {
+    if (
+      ts.isJsxAttribute(attr) &&
+      attr.name.getText() === 'className' &&
+      attr.initializer
+    ) {
+      open = readClasses(attr.initializer).open
+    }
+  }
+  let content: SkeletonNode | undefined
+  if (ts.isJsxElement(el) && el.children.length) {
+    const node = emptyNode('#slot')
+    for (const child of el.children) visitJsxChild(child, node)
+    if (node.children.length || node.components.length || node.free)
+      content = node
+  }
+  return { kind: 'forwarded', to: tagNameOf(el), content, open }
+}
+
 const findBoundary = (
   rootJsx: ts.JsxElement | ts.JsxSelfClosingElement | ts.JsxFragment,
   name: string,
@@ -501,11 +551,11 @@ const findBoundary = (
         (el) => !isComponentEl(el) || isDynamicTag(el, known)
       )
       // класс отдан чужому компоненту — он положит его на свой корень
-      if (!elements.length) return { kind: 'forwarded' }
+      if (!elements.length) return forwardedTo(alternatives)
       const nodes = elements
         .map((el) => buildNode(el, isDynamicTag(el, known)))
         .filter((n): n is SkeletonNode => !!n)
-      if (!nodes.length) return { kind: 'forwarded' }
+      if (!nodes.length) return forwardedTo(alternatives)
       // альтернативы одного места сливаются; если теги разные (полиморфный
       // корень `href ? <a> : <button>`) или тег динамический — тег в селектор
       // не пойдёт, но дерево под ним мы знаем и проверяем
@@ -611,16 +661,35 @@ export const extractComponents = (
     const found = findBoundary(jsx, name, known)
 
     if (found.kind === 'forwarded') {
-      // Класс-имя компонента отдан чужому компоненту (<Resizer className='Island'>).
-      // Тот кладёт его на СВОЙ корень и волен завернуть детей во что угодно —
-      // сколько уровней между `.Island` и нашей разметкой, мы не знаем.
-      // Гадать нельзя: это единственное место, где пришлось бы смотреть ВВЕРХ,
-      // а все наши селекторы смотрят вниз.
+      // Класс-имя компонента отдан обёртке (<Resizer className='Island'>).
+      // Она кладёт его на СВОЙ корень и рендерит нашу разметку в своём
+      // {children} — то есть путь от `.Island` до нашего <section> есть, и он
+      // весь внутри обёртки. Смотреть ВВЕРХ по-прежнему нельзя, но сюда и не
+      // надо: конвейер возьмёт скелет обёртки и вклеит в него нашу разметку.
       //
-      // Узел открыт, но НЕ свободен: неизвестно дерево, а не то, чья это
-      // разметка. Внутри зоны контента ключи описывают чужую разметку,
-      // здесь — свою, просто на неизвестной глубине; поэтому узел остаётся
-      // узлом (пустым), и стиль пишется как обычно.
+      // Пока — пустой открытый узел плюс заявка на разворот. Если обёртка
+      // не из проекта (библиотечная) или у неё нет {children}, заявка
+      // не сработает и останется прежняя слепота — см. конвейер.
+      const root = emptyNode('')
+      root.openClasses = true
+      root.unknownTree = true
+      skeletons.push({
+        name,
+        root,
+        styled: true,
+        rootTagKnown: false,
+        forwarded: { to: found.to, content: found.content, open: found.open },
+      })
+      continue
+    }
+
+    if (found.kind === 'blind') {
+      // Носителей класса несколько и все они — чужие компоненты: какое из
+      // деревьев считать своим, не знает никто. Узел открыт, но НЕ свободен:
+      // неизвестно дерево, а не то, чья это разметка. Внутри зоны контента
+      // ключи описывают чужую разметку, здесь — свою, просто на неизвестной
+      // глубине; поэтому узел остаётся узлом (пустым), и стиль пишется
+      // как обычно.
       const root = emptyNode('')
       root.openClasses = true
       root.unknownTree = true
