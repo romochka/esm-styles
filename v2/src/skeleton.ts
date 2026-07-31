@@ -34,6 +34,10 @@ export type SkeletonNode = {
   openClasses: boolean
   /** элемент, в который рендерятся {children} владельца */
   slot: boolean
+  /** классы, написанные в разметке строкой, как они там написаны. В CSS
+   *  класс попадает в kebab-форме, а сюда — в исходной; расхождение значит,
+   *  что правило не совпадёт ни с чем (см. линтер). */
+  literalClasses?: string[]
 }
 
 export type ComponentSkeleton = {
@@ -46,6 +50,17 @@ export type ComponentSkeleton = {
   /** тег корня известен → селектор `tag.Name`; иначе `.Name`
    *  (полиморфный корень или класс, отданный чужому компоненту) */
   rootTagKnown: boolean
+  /** класс-имя отдан обёртке: она кладёт его на СВОЙ корень, а нашу разметку
+   *  рендерит в своём {children}. Дерево между `.Name` и разметкой — дерево
+   *  обёртки; конвейер достаёт его, если обёртка из проекта. */
+  forwarded?: {
+    /** имя обёртки, как написано в JSX */
+    to: string
+    /** наша разметка — то, что уйдёт в её {children} */
+    content?: SkeletonNode
+    /** className места использования не сводится к литералам */
+    open: boolean
+  }
 }
 
 const kebabToCamel = (s: string): string =>
@@ -56,8 +71,10 @@ const isClassWord = (c: string): boolean => /^[A-Za-z][A-Za-z0-9-]*$/.test(c)
 
 const words = (text: string): string[] => text.split(/\s+/).filter(Boolean)
 
-/** Результат разбора className: что прочлось и всё ли прочлось. */
-export type ClassRead = { words: string[]; open: boolean }
+/** Результат разбора className: что прочлось и всё ли прочлось.
+ *  `literal` — слова из строковых литералов, как они написаны: их форма
+ *  и есть та, что окажется в DOM, и её нужно сверить с формой в CSS. */
+export type ClassRead = { words: string[]; open: boolean; literal: string[] }
 
 /** Инициализатор переменной с таким именем в файле (классы часто собирают
  *  в const перед return). */
@@ -111,14 +128,18 @@ const readClassExpr = (
     return
   }
   if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
-    out.words.push(...words(node.text))
+    const found = words(node.text)
+    out.words.push(...found)
+    out.literal.push(...found)
     return
   }
   if (ts.isTemplateExpression(node)) {
     out.words.push(...words(node.head.text))
+    out.literal.push(...words(node.head.text))
     for (const span of node.templateSpans) {
       readClassExpr(span.expression, out, seen)
       out.words.push(...words(span.literal.text))
+      out.literal.push(...words(span.literal.text))
     }
     return
   }
@@ -203,10 +224,57 @@ const readClassExpr = (
 
 /** Классы из значения атрибута className (и признак слепоты). */
 const readClasses = (initializer: ts.Node): ClassRead => {
-  const out: ClassRead = { words: [], open: false }
+  const out: ClassRead = { words: [], open: false, literal: [] }
   readClassExpr(initializer, out, new Set())
   out.words = [...new Set(out.words)].filter(isClassWord).map(kebabToCamel)
+  out.literal = [...new Set(out.literal)].filter(isClassWord)
   return out
+}
+
+/**
+ * Разметку часто собирают в переменной перед возвратом:
+ *
+ *   const center = mobile ? <button className="current"/> : <span className="current"/>
+ *   …
+ *   <div className="pager">{center}</div>
+ *
+ * Для `className` мы по таким const'ам уже ходим (`readClassExpr`); здесь то же
+ * правило для самой разметки. Идём только по узлам, которые и так означают
+ * «здесь будет элемент»: скобки, тернарник, `&&`, `||`. Внутрь вызовов
+ * и обращений к свойствам не заходим — там переменная значит что угодно,
+ * только не место в дереве, и втащить оттуда чужой JSX означало бы соврать
+ * о разметке. Остальное, как и раньше, разбирает collectJsxIn.
+ */
+const throughConsts = (expr: ts.Expression, seen: Set<string>): ts.Node[] => {
+  if (ts.isParenthesizedExpression(expr))
+    return throughConsts(expr.expression, seen)
+  if (ts.isIdentifier(expr)) {
+    const sf = expr.getSourceFile()
+    const key = `${sf.fileName}::${expr.text}`
+    if (seen.has(key)) return []
+    seen.add(key)
+    const init = constInitializer(sf, expr.text)
+    return init ? throughConsts(init, seen) : []
+  }
+  if (ts.isConditionalExpression(expr))
+    return [
+      ...throughConsts(expr.whenTrue, seen),
+      ...throughConsts(expr.whenFalse, seen),
+    ]
+  if (ts.isBinaryExpression(expr)) {
+    const kind = expr.operatorToken.kind
+    if (kind === ts.SyntaxKind.AmpersandAmpersandToken)
+      return throughConsts(expr.right, seen) // слева условие
+    if (
+      kind === ts.SyntaxKind.BarBarToken ||
+      kind === ts.SyntaxKind.QuestionQuestionToken
+    )
+      return [
+        ...throughConsts(expr.left, seen),
+        ...throughConsts(expr.right, seen),
+      ]
+  }
+  return [expr]
 }
 
 /** Находит JSX-элементы верхнего уровня внутри произвольного выражения
@@ -225,6 +293,9 @@ const collectJsxIn = (
 export const mergeNode = (target: SkeletonNode, source: SkeletonNode): void => {
   for (const cls of source.classes)
     if (!target.classes.includes(cls)) target.classes.push(cls)
+  for (const cls of source.literalClasses ?? [])
+    if (!target.literalClasses?.includes(cls))
+      target.literalClasses = [...(target.literalClasses ?? []), cls]
   for (const usage of source.components) {
     const existing = target.components.find((u) => u.name === usage.name)
     if (!existing) target.components.push(usage)
@@ -278,7 +349,7 @@ const attachElement = (
         slot = content
     }
     // className места использования — для карты renders
-    let read: ClassRead = { words: [], open: false }
+    let read: ClassRead = { words: [], open: false, literal: [] }
     for (const attr of opening.attributes.properties) {
       if (
         ts.isJsxAttribute(attr) &&
@@ -335,7 +406,8 @@ const visitJsxChild = (child: ts.Node, parent: SkeletonNode): void => {
       return
     }
     const found: (ts.JsxElement | ts.JsxSelfClosingElement)[] = []
-    collectJsxIn(child.expression, found)
+    for (const node of throughConsts(child.expression, new Set()))
+      collectJsxIn(node, found)
     for (const el of found) attachElement(el, parent)
   }
 }
@@ -357,6 +429,9 @@ const buildNode = (
     if (attrName === 'className' && attr.initializer) {
       const read = readClasses(attr.initializer)
       node.classes.push(...read.words)
+      if (read.literal.length) {
+        node.literalClasses = [...(node.literalClasses ?? []), ...read.literal]
+      }
       node.openClasses = node.openClasses || read.open
     }
     // зона контента: внутренняя разметка принципиально неизвестна
@@ -411,7 +486,8 @@ const slotsOfChildren = (jsx: ts.Node): JsxEl[][] => {
     }
     if (ts.isJsxExpression(child) && child.expression) {
       const found: JsxEl[] = []
-      collectJsxIn(child.expression, found)
+      for (const node of throughConsts(child.expression, new Set()))
+        collectJsxIn(node, found)
       if (found.length) slots.push(found)
     }
   }
@@ -449,7 +525,14 @@ const isDynamicTag = (el: JsxEl, known: ReadonlySet<string>): boolean =>
 
 type BoundarySearch =
   | { kind: 'element'; node: SkeletonNode; tagKnown: boolean }
-  | { kind: 'forwarded' }
+  | {
+      kind: 'forwarded'
+      to: string
+      content?: SkeletonNode
+      open: boolean
+    }
+  /** класс отдан, но кому — не разобрать: дерева не будет */
+  | { kind: 'blind' }
   | { kind: 'none' }
 
 /**
@@ -464,14 +547,54 @@ type BoundarySearch =
  * корня нет: какой из них считать началом дерева, знает только автор.
  * Носитель ниже найденного корня не мешает: он уже внутри дерева.
  */
+/**
+ * Класс ушёл на обёртку. Запоминаем, на какую и с какой разметкой: если она
+ * из проекта, её дерево нам известно, и конвейер восстановит путь от `.Name`
+ * до нашей разметки целиком.
+ *
+ * Несколько альтернатив в одном месте (`cond ? <A/> : <B/>`) — обёртки разные,
+ * а дерево у них общим быть не обязано; тут по-прежнему остаётся слепота.
+ */
+const forwardedTo = (alternatives: JsxEl[]): BoundarySearch => {
+  if (alternatives.length !== 1) return { kind: 'blind' }
+  const el = alternatives[0]
+  const opening = ts.isJsxElement(el) ? el.openingElement : el
+  let open = false
+  for (const attr of opening.attributes.properties) {
+    if (
+      ts.isJsxAttribute(attr) &&
+      attr.name.getText() === 'className' &&
+      attr.initializer
+    ) {
+      open = readClasses(attr.initializer).open
+    }
+  }
+  let content: SkeletonNode | undefined
+  if (ts.isJsxElement(el) && el.children.length) {
+    const node = emptyNode('#slot')
+    for (const child of el.children) visitJsxChild(child, node)
+    if (node.children.length || node.components.length || node.free)
+      content = node
+  }
+  return { kind: 'forwarded', to: tagNameOf(el), content, open }
+}
+
 const findBoundary = (
-  rootJsx: ts.JsxElement | ts.JsxSelfClosingElement | ts.JsxFragment,
+  roots: (ts.JsxElement | ts.JsxSelfClosingElement | ts.JsxFragment)[],
   name: string,
   known: ReadonlySet<string>
 ): BoundarySearch => {
-  let level: JsxEl[][] = ts.isJsxFragment(rootJsx)
-    ? slotsOfChildren(rootJsx)
-    : [[rootJsx]]
+  // корни-элементы — варианты одного места, поэтому в одном слоте;
+  // фрагмент раскрывается в свои места, как и раньше
+  const alternatives = roots.filter(
+    (r): r is JsxEl => !ts.isJsxFragment(r)
+  )
+  let level: JsxEl[][] = [
+    ...(alternatives.length ? [alternatives] : []),
+    ...roots
+      .filter((r) => ts.isJsxFragment(r))
+      .flatMap((r) => slotsOfChildren(r)),
+  ]
 
   while (level.length) {
     const bearing = level.filter((slot) =>
@@ -484,11 +607,11 @@ const findBoundary = (
         (el) => !isComponentEl(el) || isDynamicTag(el, known)
       )
       // класс отдан чужому компоненту — он положит его на свой корень
-      if (!elements.length) return { kind: 'forwarded' }
+      if (!elements.length) return forwardedTo(alternatives)
       const nodes = elements
         .map((el) => buildNode(el, isDynamicTag(el, known)))
         .filter((n): n is SkeletonNode => !!n)
-      if (!nodes.length) return { kind: 'forwarded' }
+      if (!nodes.length) return forwardedTo(alternatives)
       // альтернативы одного места сливаются; если теги разные (полиморфный
       // корень `href ? <a> : <button>`) или тег динамический — тег в селектор
       // не пойдёт, но дерево под ним мы знаем и проверяем
@@ -519,20 +642,44 @@ const unwrapHoc = (expr: ts.Expression): FunctionLike | undefined => {
   return undefined
 }
 
+/**
+ * Все корни компонента. Их бывает несколько: ранние возвраты — это тот же
+ * «одно место, разные варианты», что и `href ? <a> : <button>`, только
+ * записанный через `if`. Взять один (раньше — последний) значит потерять
+ * остальные ветки: у switch-опции так терялись оба `<span>`, и оставалась
+ * только ссылка.
+ *
+ * `return null` корнем не считается — unwrapJsx его отсеивает.
+ */
 const findRootJsx = (
   fn: FunctionLike
-): ts.JsxElement | ts.JsxSelfClosingElement | ts.JsxFragment | undefined => {
+): (ts.JsxElement | ts.JsxSelfClosingElement | ts.JsxFragment)[] => {
   const body = fn.body
-  if (!body) return undefined
-  if (ts.isBlock(body)) {
-    for (const statement of body.statements) {
-      if (ts.isReturnStatement(statement) && statement.expression) {
-        return unwrapJsx(statement.expression)
-      }
-    }
-    return undefined
+  if (!body) return []
+  if (!ts.isBlock(body)) {
+    const jsx = unwrapJsx(body)
+    return jsx ? [jsx] : []
   }
-  return unwrapJsx(body)
+  const out: (ts.JsxElement | ts.JsxSelfClosingElement | ts.JsxFragment)[] = []
+  const visit = (node: ts.Node): void => {
+    if (ts.isReturnStatement(node)) {
+      if (node.expression) {
+        const jsx = unwrapJsx(node.expression)
+        if (jsx) out.push(jsx)
+      }
+      return
+    }
+    // вложенная функция возвращает своё, а не корень компонента
+    if (
+      ts.isFunctionDeclaration(node) ||
+      ts.isFunctionExpression(node) ||
+      ts.isArrowFunction(node)
+    )
+      return
+    node.forEachChild(visit)
+  }
+  visit(body)
+  return out
 }
 
 /** Извлекает скелеты всех PascalCase-компонентов файла, возвращающих JSX. */
@@ -584,26 +731,42 @@ export const extractComponents = (
   const skeletons: ComponentSkeleton[] = []
   for (const { name, fn } of candidates) {
     if (!/^[A-Z]/.test(name)) continue
-    let jsx:
-      | ts.JsxElement
-      | ts.JsxSelfClosingElement
-      | ts.JsxFragment
-      | undefined = findRootJsx(fn)
-    if (!jsx) continue
+    const roots = findRootJsx(fn)
+    if (!roots.length) continue
+    const jsx = roots[0]
 
-    const found = findBoundary(jsx, name, known)
+    const found = findBoundary(roots, name, known)
 
     if (found.kind === 'forwarded') {
-      // Класс-имя компонента отдан чужому компоненту (<Resizer className='Island'>).
-      // Тот кладёт его на СВОЙ корень и волен завернуть детей во что угодно —
-      // сколько уровней между `.Island` и нашей разметкой, мы не знаем.
-      // Гадать нельзя: это единственное место, где пришлось бы смотреть ВВЕРХ,
-      // а все наши селекторы смотрят вниз.
+      // Класс-имя компонента отдан обёртке (<Resizer className='Island'>).
+      // Она кладёт его на СВОЙ корень и рендерит нашу разметку в своём
+      // {children} — то есть путь от `.Island` до нашего <section> есть, и он
+      // весь внутри обёртки. Смотреть ВВЕРХ по-прежнему нельзя, но сюда и не
+      // надо: конвейер возьмёт скелет обёртки и вклеит в него нашу разметку.
       //
-      // Узел открыт, но НЕ свободен: неизвестно дерево, а не то, чья это
-      // разметка. Внутри зоны контента ключи описывают чужую разметку,
-      // здесь — свою, просто на неизвестной глубине; поэтому узел остаётся
-      // узлом (пустым), и стиль пишется как обычно.
+      // Пока — пустой открытый узел плюс заявка на разворот. Если обёртка
+      // не из проекта (библиотечная) или у неё нет {children}, заявка
+      // не сработает и останется прежняя слепота — см. конвейер.
+      const root = emptyNode('')
+      root.openClasses = true
+      root.unknownTree = true
+      skeletons.push({
+        name,
+        root,
+        styled: true,
+        rootTagKnown: false,
+        forwarded: { to: found.to, content: found.content, open: found.open },
+      })
+      continue
+    }
+
+    if (found.kind === 'blind') {
+      // Носителей класса несколько и все они — чужие компоненты: какое из
+      // деревьев считать своим, не знает никто. Узел открыт, но НЕ свободен:
+      // неизвестно дерево, а не то, чья это разметка. Внутри зоны контента
+      // ключи описывают чужую разметку, здесь — свою, просто на неизвестной
+      // глубине; поэтому узел остаётся узлом (пустым), и стиль пишется
+      // как обычно.
       const root = emptyNode('')
       root.openClasses = true
       root.unknownTree = true
@@ -613,13 +776,15 @@ export const extractComponents = (
 
     if (found.kind === 'none') {
       // класса-имени нет нигде — компонент прозрачен: его разметка вклеится
-      // в скелет владельца (обычная точка сборки, не граница стилей)
-      const plain = !ts.isJsxFragment(jsx) && !isComponentEl(jsx)
+      // в скелет владельца (обычная точка сборки, не граница стилей).
+      // Несколько корней (ранние возвраты) — это варианты одного места,
+      // и вклеиваются они все: фрагмент как раз и значит «несколько мест»
+      const plain =
+        roots.length === 1 && !ts.isJsxFragment(jsx) && !isComponentEl(jsx)
       const root = plain ? buildNode(jsx) : emptyNode('#fragment')
       if (!root) continue
       if (!plain) {
-        const children = ts.isJsxFragment(jsx) ? jsx.children : [jsx]
-        for (const child of children) visitJsxChild(child, root)
+        for (const r of roots) visitJsxChild(r, root)
       }
       skeletons.push({ name, root, styled: false, rootTagKnown: true })
       continue

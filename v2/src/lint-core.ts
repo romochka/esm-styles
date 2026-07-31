@@ -17,7 +17,7 @@
 import path from 'node:path'
 import ts from 'typescript'
 import { diskHost, type SourceHost } from './host.ts'
-import type { Project } from './pipeline.ts'
+import type { Project, ProjectComponent } from './pipeline.ts'
 import type { SkeletonNode } from './skeleton.ts'
 import {
   cssPropertyNames,
@@ -38,15 +38,6 @@ export type Warning = {
   message: string
   /** по умолчанию предупреждение; error — то, что должно валить сборку */
   severity?: 'warning' | 'error'
-}
-
-const plural = (n: number, one: string, few: string, many: string): string => {
-  const mod100 = n % 100
-  if (mod100 >= 11 && mod100 <= 14) return many
-  const mod10 = n % 10
-  if (mod10 === 1) return one
-  if (mod10 >= 2 && mod10 <= 4) return few
-  return many
 }
 
 /** Имя, законное как CSS-свойство: csstype, вендорный префикс, переменная. */
@@ -87,8 +78,20 @@ type Match = {
 
 /** Как называть корень в тексте сообщений: тегом, если он известен,
  *  иначе классом-именем компонента. */
+/** Классы скелета лежат в camel-форме; в квотированном ключе автор волен
+ *  написать kebab ('.search-page-size'), и это тот же класс. */
+const camel = (name: string): string =>
+  name.replace(/-([a-z0-9])/g, (_, c: string) => c.toUpperCase())
+
 const rootLabel = (c: { name: string; root: SkeletonNode; rootTagKnown: boolean }): string =>
   c.rootTagKnown && c.root.tag ? c.root.tag : `.${c.name}`
+
+/** Несёт ли место использования свой класс-имя: `<Link className="Link">`
+ *  делает селектор `.Link` рабочим даже для чужого компонента. */
+const carriesOwnClass = (node: SkeletonNode, name: string): boolean =>
+  node.components.some(
+    (u) => u.name === name && (u.open || u.classes?.includes(name))
+  ) || node.children.some((child) => carriesOwnClass(child, name))
 
 /** Используется ли компонент в этом поддереве (на самом узле или ниже). */
 const usesComponent = (node: SkeletonNode, name: string): boolean =>
@@ -354,8 +357,8 @@ export const lintProject = (
               warn(
                 file,
                 prop.name,
-                `${component}: нет CSS-свойства «${key}» ` +
-                  `(узел без точного типа — tsc здесь молчит)`,
+                `${component}: there is no CSS property "${key}" ` +
+                  `(node without a precise type — tsc stays silent here)`,
                 'error'
               )
             }
@@ -389,8 +392,8 @@ export const lintProject = (
         warn(
           file,
           prop.name,
-          `${component}: «${key}» — нотация v1; в v2 сдвиг вниз выражается ` +
-            `вложенностью, а класс пишется своим именем`,
+          `${component}: "${key}" is v1 notation; in v2 going down is expressed ` +
+            `by nesting, and a class is written under its own name`,
           'error'
         )
         continue
@@ -412,7 +415,30 @@ export const lintProject = (
       // '.класс-тёзка-тега' — класс текущего узла
       if (key.startsWith('.')) {
         mark(prop.name, 'class')
-        cov.classes.add(`${nodePath.join(' > ')}::${key.slice(1)}`)
+        const cls = key.slice(1)
+        cov.classes.add(`${nodePath.join(' > ')}::${cls}`)
+        // Голый класс, которого нет в разметке, краснеет у tsc: в типах узла
+        // он просто неизвестный ключ. Квотированный — не краснеет: '.x' для
+        // типов обычный спец-ключ, и место ему не проверяет никто. А именно
+        // в квотированную форму мы и отправляем, когда имя класса совпадает
+        // с тегом или свойством, — то есть каноническая форма оказывается
+        // непроверяемой, если промолчать здесь.
+        if (
+          !loose &&
+          !node.free &&
+          !node.unknownTree &&
+          !node.openClasses &&
+          !node.classes.includes(cls) &&
+          !node.classes.includes(camel(cls))
+        ) {
+          warn(
+            file,
+            prop.name,
+            `${component}: the class "${cls}" is not on ` +
+              `${nodePath.join(' > ')} in the markup, so "${key}" will ` +
+              `match nothing`
+          )
+        }
         walkStyle(value, node, nodePath, component, file, loose)
         continue
       }
@@ -424,9 +450,9 @@ export const lintProject = (
           warn(
             file,
             prop.name,
-            `${component}: «${key}» — класс-тёзка ` +
-              `${htmlTags.has(key) ? 'тега' : 'CSS-свойства'}; ` +
-              `канон — «'.${key}'», иначе читается двусмысленно`
+            `${component}: "${key}" is a class that shares its name with ` +
+              `${htmlTags.has(key) ? 'a tag' : 'a CSS property'}; ` +
+              `the canonical form is "'.${key}'", otherwise it reads ambiguously`
           )
         }
         walkStyle(value, node, nodePath, component, file, loose)
@@ -466,8 +492,8 @@ export const lintProject = (
             warn(
               file,
               prop.name,
-              `${component}: в «${key}» часть «${part}» не найдена ` +
-                `в разметке (типы комма-ключи не проверяют — это ко мне)`
+              `${component}: in "${key}" the part "${part}" is not found ` +
+                `in the markup (types do not check comma keys — that is on me)`
             )
             continue
           }
@@ -475,10 +501,10 @@ export const lintProject = (
             warn(
               file,
               prop.name,
-              `${component}: неоднозначный путь «${part}» в «${key}» — ` +
-                `совпадает с ${partMatches
+              `${component}: ambiguous path "${part}" in "${key}" — ` +
+                `it matches ${partMatches
                   .map((m) => m.path.join(' > '))
-                  .join(' и с ')}; уточни промежуточным тегом`
+                  .join(' and ')}; disambiguate with an intermediate tag`
             )
           }
           for (const m of partMatches) {
@@ -493,13 +519,34 @@ export const lintProject = (
       // все PascalCase-ключи, а компилятор выпустит потомковый селектор
       if (/^[A-Z]/.test(key)) {
         mark(prop.name, 'boundary')
+        // Компонент здесь есть, но границей стилей он не является: своей пары
+        // у него нет, и класс-имя на свой корень он не ставит. Селектор
+        // `.Name` выпустится и не совпадёт ни с чем — молча. Так на сайте
+        // умерли все правила для react-router'овского <Link>.
+        if (
+          !node.unknownTree &&
+          usesComponent(node, key) &&
+          !skeletons.has(key) &&
+          !carriesOwnClass(node, key)
+        ) {
+          warn(
+            file,
+            prop.name,
+            `${component}: "${key}" is used here but is not a style boundary — ` +
+              `it has no pair of its own and does not put the class "${key}" ` +
+              `on its root, so the selector ".${key}" will match nothing. ` +
+              `Give it a pair, pass className="${key}" where it is used, or — ` +
+              `for a library component with a known DOM root — declare it in ` +
+              `the config: renders: { ${key}: 'a' }`
+          )
+        }
         if (!node.unknownTree && !usesComponent(node, key)) {
           warn(
             file,
             prop.name,
-            `${component}: компонента «${key}» нет в разметке ` +
-              `${nodePath.join(' > ')} — правило скомпилируется потомковым ` +
-              `селектором и, скорее всего, ни с чем не совпадёт`
+            `${component}: the component "${key}" is not in the markup of ` +
+              `${nodePath.join(' > ')} — the rule will compile as a descendant ` +
+              `selector and will most likely match nothing`
           )
         }
         continue
@@ -518,9 +565,9 @@ export const lintProject = (
         warn(
           file,
           prop.name,
-          `${component}: неоднозначный путь «${key}» — совпадает с ${matches
+          `${component}: ambiguous path "${key}" — it matches ${matches
             .map((m) => m.path.join(' > '))
-            .join(' и с ')}; уточни промежуточным тегом`
+            .join(' and ')}; disambiguate with an intermediate tag`
         )
       }
       if (matches.length) mark(prop.name, 'tag')
@@ -541,9 +588,9 @@ export const lintProject = (
           warn(
             file,
             prop.name,
-            `${component}: «${key}» не найден в разметке ` +
-              `${nodePath.join(' > ')} — правило скомпилируется прямым ` +
-              `ребёнком и, скорее всего, ни с чем не совпадёт`
+            `${component}: "${key}" is not in the markup of ` +
+              `${nodePath.join(' > ')} — the rule will compile as a direct ` +
+              `child and will most likely match nothing`
           )
         } else if (node.openClasses) {
           // класс, которого мы не видим: элемент тот же, поэтому идём внутрь
@@ -552,6 +599,42 @@ export const lintProject = (
         }
       }
     }
+  }
+
+  // Класс, написанный в разметке camelCase'ом, до CSS не доживает: компилятор
+  // приводит имена к kebab-case (`isLoading` → `.is-loading`), а в DOM
+  // остаётся то, что написано. Объектной формы `cl` это не касается — там
+  // ту же kebab-форму ставит сам `cl`; речь о строковых литералах.
+  const kebab = (name: string): string =>
+    /^[A-Z]/.test(name)
+      ? name
+      : name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)
+
+  const checkLiteralClasses = (
+    component: ProjectComponent,
+    node: SkeletonNode,
+    file: string
+  ): void => {
+    for (const written of node.literalClasses ?? []) {
+      if (kebab(written) === written) continue
+      warn(
+        file,
+        undefined,
+        `${component.name}: the class "${written}" is written in the markup ` +
+          `as it is, but in CSS it becomes ".${kebab(written)}" — the rule ` +
+          `will not match. Write "${kebab(written)}" in the markup, or pass ` +
+          `the class through the object form of cl`,
+        'error'
+      )
+    }
+    for (const child of node.children) checkLiteralClasses(component, child, file)
+  }
+  for (const component of project.styled) {
+    checkLiteralClasses(
+      component,
+      component.root,
+      path.join(opts.appRoot, component.source)
+    )
   }
 
   const styleFiles = host
@@ -635,8 +718,8 @@ export const lintProject = (
           warn(
             abs,
             decl.name,
-            `экспорт «${decl.name.text}» стилизует ${componentName} — ` +
-              `имена должны совпадать`
+            `the export "${decl.name.text}" styles ${componentName} — ` +
+              `the names must match`
           )
         }
 
@@ -687,15 +770,12 @@ export const lintProject = (
           warn(
             abs,
             decl.name,
-            `${componentName}: не стилизованы: ${shown.join(', ')}` +
-              (rest ? ` и ещё ${rest}` : '') +
+            `${componentName}: unstyled: ${shown.join(', ')}` +
+              (rest ? ` and ${rest} more` : '') +
               (!opts.all && missingNodes.length
-                ? `; плюс ${missingNodes.length} ${plural(
-                    missingNodes.length,
-                    'элемент',
-                    'элемента',
-                    'элементов'
-                  )} без правил (это норма — смотреть по «lint --all»)`
+                ? `; plus ${missingNodes.length} ${
+                    missingNodes.length === 1 ? 'element' : 'elements'
+                  } without rules (that is normal — see them with "lint --all")`
                 : '')
           )
         }
@@ -714,7 +794,7 @@ export const lintProject = (
         col: 1,
         start: 0,
         length: 0,
-        message: `${component.name}: компонент-граница без единого стиля`,
+        message: `${component.name}: boundary component without a single style`,
       })
     }
   }
@@ -723,19 +803,19 @@ export const lintProject = (
 }
 
 export const formatWarnings = (warnings: Warning[]): string => {
-  if (!warnings.length) return 'линтер: жёлтого нет'
+  if (!warnings.length) return 'lint: no warnings'
   const errors = warnings.filter((w) => w.severity === 'error').length
   const counts = [
-    errors ? `ошибок — ${errors}` : '',
-    warnings.length - errors ? `предупреждений — ${warnings.length - errors}` : '',
+    errors ? `errors — ${errors}` : '',
+    warnings.length - errors ? `warnings — ${warnings.length - errors}` : '',
   ].filter(Boolean)
   return (
     warnings
       .map(
         (w) =>
           `${w.file}:${w.line}:${w.col} — ` +
-          `${w.severity === 'error' ? 'ошибка: ' : ''}${w.message}`
+          `${w.severity === 'error' ? 'error: ' : ''}${w.message}`
       )
-      .join('\n') + `\n\nлинтер: ${counts.join(', ')}`
+      .join('\n') + `\n\nlint: ${counts.join(', ')}`
   )
 }

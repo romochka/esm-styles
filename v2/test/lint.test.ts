@@ -57,7 +57,7 @@ test('за сокращённым прыжком имя свойства про�
     })
   )
   assert.equal(found.length, 1)
-  assert.match(found[0], /нет CSS-свойства «colrr»/)
+  assert.match(found[0], /there is no CSS property "colrr"/)
 })
 
 test('на точном узле имя свойства держит tsc, линтер молчит', () => {
@@ -85,7 +85,7 @@ test('за явным комбинатором имя свойства пров�
     })
   )
   assert.equal(found.length, 1)
-  assert.match(found[0], /нет CSS-свойства «colrr»/)
+  assert.match(found[0], /there is no CSS property "colrr"/)
 })
 
 test('глобальные стили тоже проверяются на имена свойств', () => {
@@ -105,7 +105,7 @@ test('глобальные стили тоже проверяются на им�
     })
   )
   assert.equal(found.length, 1)
-  assert.match(found[0], /нет CSS-свойства «test1»/)
+  assert.match(found[0], /there is no CSS property "test1"/)
 })
 
 test('ключи размечаются по смыслу — тем же разбором, что и селекторы', () => {
@@ -140,4 +140,82 @@ test('ключи размечаются по смыслу — тем же раз
   assert.equal(seen.get('h1'), 'tag')
   assert.equal(seen.get('Byline'), 'boundary')
   assert.equal(seen.get("':hover'"), 'special')
+})
+
+test('класс, написанный в разметке camelCase, до CSS не доживает', () => {
+  // компилятор кебабит имена (isLoading → .is-loading), а в DOM остаётся
+  // написанное: правило не совпадёт ни с чем, и молчать об этом нельзя
+  const found = errors(
+    lint({
+      'card.tsx': `
+        export const Card = () => (
+          <article className="Card isLoading">
+            <header><h1>title</h1></header>
+          </article>
+        )
+      `,
+      'styles/card.styles.ts':
+        `export const Card = {\n` +
+        `  isLoading: { opacity: 0.5 },\n` +
+        `} satisfies StyleOf<Markup.Card>\n`,
+    })
+  )
+  assert.equal(found.length, 1)
+  assert.match(found[0], /"isLoading".*"\.is-loading"/)
+})
+
+test('kebab в разметке — законно, объектная форма cl — тоже', () => {
+  const found = errors(
+    lint({
+      'card.tsx': `
+        export const Card = ({ isLoading }: { isLoading: boolean }) => (
+          <article className={cl('Card', { isLoading })}>
+            <div className="side-content" />
+          </article>
+        )
+      `,
+      'styles/card.styles.ts':
+        `export const Card = {\n` +
+        `  isLoading: { opacity: 0.5 },\n` +
+        `  sideContent: { color: 'red' },\n` +
+        `} satisfies StyleOf<Markup.Card>\n`,
+    })
+  )
+  assert.deepEqual(found, [])
+})
+
+test('чужой компонент без своей пары — селектор, который ни с чем не совпадёт', () => {
+  // Так на боевом сайте умерли все правила для react-router'овского <Link>:
+  // компилятор выпустил ".Link", а в DOM там обычный <a> без класса
+  const found = lint({
+    'nav.tsx': `
+      import { Link } from 'react-router'
+      export const Nav = () => (
+        <nav className="Nav"><Link to="/">home</Link></nav>
+      )
+    `,
+    'styles/nav.styles.ts':
+      `export const Nav = {\n` +
+      `  Link: { color: 'red' },\n` +
+      `} satisfies StyleOf<Markup.Nav>\n`,
+  }).map((w) => w.message)
+  assert.equal(found.length, 1)
+  assert.match(found[0], /"Link" is used here but is not a style boundary/)
+  assert.match(found[0], /renders: \{ Link: 'a' \}/)
+})
+
+test('но если класс-имя проставлен в месте использования — молчим', () => {
+  const found = lint({
+    'nav.tsx': `
+      import { Link } from 'react-router'
+      export const Nav = () => (
+        <nav className="Nav"><Link className="Link" to="/">home</Link></nav>
+      )
+    `,
+    'styles/nav.styles.ts':
+      `export const Nav = {\n` +
+      `  Link: { color: 'red' },\n` +
+      `} satisfies StyleOf<Markup.Nav>\n`,
+  }).map((w) => w.message)
+  assert.deepEqual(found, [])
 })

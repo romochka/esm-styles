@@ -109,3 +109,64 @@ test('дубль без указующего импорта остаётся г�
     console.warn = origWarn
   }
 })
+
+test('класс, отданный обёртке из проекта: её дерево становится нашим', () => {
+  const root = makeApp({
+    'components/resizer.tsx': `
+      const Resizer = ({ as: Component = 'section', children, className }: any) => (
+        <Component className={cl('Resizer', className)}>
+          <div>{children}</div>
+        </Component>
+      )
+      export default Resizer
+    `,
+    'island.tsx': `
+      import Resizer from './components/resizer'
+      export default function Island() {
+        const className = cl('Island', route, { 'is-navigating': busy })
+        return (
+          <Resizer className={className} as="nav">
+            <section>
+              <div className="tools" />
+            </section>
+          </Resizer>
+        )
+      }
+    `,
+  })
+  const project = loadProject(root)
+  const island = project.styled.find((c) => c.name === 'Island')!
+  // путь от .Island до нашей разметки — это дерево обёртки, и оно известно
+  const div = island.root.children[0]
+  assert.equal(div.tag, 'div')
+  const section = div.children[0]
+  assert.equal(section.tag, 'section')
+  assert.deepEqual(section.children[0].classes, ['tools'])
+  // тег корня принадлежит обёртке (и приходит пропом) — в селектор не идёт
+  assert.equal(island.rootTagKnown, false)
+  // класс обёртки живёт в её собственной паре
+  assert.deepEqual(island.root.classes, [])
+  // список классов корня неизвестен: cl('Island', route, …)
+  assert.equal(island.root.openClasses, true)
+  fs.rmSync(root, { recursive: true, force: true })
+})
+
+test('обёртка не из проекта — слепота остаётся', () => {
+  const root = makeApp({
+    'island.tsx': `
+      import { Dialog } from 'some-ui-kit'
+      export default function Island() {
+        return (
+          <Dialog className="Island">
+            <section><div className="tools" /></section>
+          </Dialog>
+        )
+      }
+    `,
+  })
+  const project = loadProject(root)
+  const island = project.styled.find((c) => c.name === 'Island')!
+  assert.deepEqual(island.root.children, [])
+  assert.equal(island.root.unknownTree, true)
+  fs.rmSync(root, { recursive: true, force: true })
+})

@@ -83,7 +83,7 @@ test('дубликаты целей не производятся молча —
   // молчащий стиль хуже менее точного
   assert.match(output, /' \.body': \{ padding: 0 \}/)
   assert.equal(notes.length, 1)
-  assert.match(notes[0], /«div» уже занят/)
+  assert.match(notes[0], /the key "div" is already taken/)
 })
 
 test('носитель глубже прямого ребёнка — вклейка полным путём', () => {
@@ -105,7 +105,7 @@ test('носителя нет в разметке — явный потомок 
   assert.doesNotMatch(output, /__ghost/)
   assert.match(output, /' \.ghost': \{ color: 'red' \}/)
   assert.equal(notes.length, 1)
-  assert.match(notes[0], /носителя класса нет в разметке/)
+  assert.match(notes[0], /no carrier of the class is in the markup/)
 })
 
 test('camelCase-класс в явном потомке приводится к kebab', () => {
@@ -123,6 +123,6 @@ export const defaults = {
 }
 `)
   assert.equal(notes.length, 2)
-  assert.match(notes[0], /не объект \(фабрика\?\)/)
-  assert.match(notes[1], /глобальные стили или этаж/)
+  assert.match(notes[0], /is not an object \(a factory\?\)/)
+  assert.match(notes[1], /global styles or a floor/)
 })

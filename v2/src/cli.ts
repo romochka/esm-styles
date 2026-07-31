@@ -6,11 +6,13 @@
 //   esm-styles css   [config]   справочники + CSS по этажам
 //   esm-styles lint  [config]   жёлтая диагностика (--all — и слабые сигналы)
 //   esm-styles migrate <из> [config]   v1 .styles.mjs → v2 .styles.ts
+//   esm-styles skill [папка] [--global]  подключить скилл для агентов
 // [config] — путь к esm-styles.config.ts; по умолчанию ищется в cwd.
 
-import fs, { watch } from 'node:fs'
+import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
-import { loadConfig } from './config.ts'
+import { loadConfig, v2Root } from './config.ts'
 import {
   loadCollections,
   emitRefs,
@@ -21,6 +23,7 @@ import { emitEnv } from './emit-env.ts'
 import { lintProject, formatWarnings } from './lint-core.ts'
 import { buildOnce } from './run.ts'
 import { migrateSource } from './migrate.ts'
+import { watchProject } from './watch.ts'
 
 const [, , command = 'build', ...args] = process.argv
 // путь к конфигу ищем среди позиционных: флаги ('--all') им не являются
@@ -42,13 +45,13 @@ const gen = async (): Promise<void> => {
   const project = loadProject(config.appRoot, config.renders)
   const env = emitEnv(project, config)
   console.log(
-    `справочники${refsChanged ? '' : ' (без изменений)'}: ${env.refModules.join(', ')}; ` +
-      `esm-styles-env.ts${env.changed ? '' : ' (без изменений)'}: ` +
-      `${project.styled.length} скелетов (${project.styled
+    `reference modules${refsChanged ? '' : ' (unchanged)'}: ${env.refModules.join(', ')}; ` +
+      `esm-styles-env.ts${env.changed ? '' : ' (unchanged)'}: ` +
+      `${project.styled.length} skeletons (${project.styled
         .map((c) => c.name)
         .join(', ')})` +
       (project.transparent.length
-        ? `, прозрачные: ${project.transparent.map((c) => c.name).join(', ')}`
+        ? `, transparent: ${project.transparent.map((c) => c.name).join(', ')}`
         : '')
   )
 }
@@ -79,56 +82,26 @@ const lint = async (): Promise<void> => {
 }
 
 const watchMode = async (): Promise<void> => {
-  let appRoot = ''
-  // Всё, что сборщик записал сам: иначе он будит себя своим же выхлопом
-  // (метка версии — .ts рядом со стилями, справочники, env).
-  const own = new Set<string>()
-  const run = async (reason: string): Promise<void> => {
-    const started = Date.now()
-    try {
-      const config = await loadConfig(configArg)
-      appRoot = config.appRoot
-      const { summary, warnings, outputs } = await buildOnce(config)
-      for (const file of outputs) own.add(path.resolve(file))
-      console.log(`\n[${time()}] ${reason} → ${summary}, ${Date.now() - started}ms`)
+  const watcher = await watchProject({
+    configPath: configArg,
+    onBuild: ({ reason, summary, warnings, ms }) => {
+      console.log(`\n[${time()}] ${reason} → ${summary}, ${ms}ms`)
       console.log(formatWarnings(warnings))
-    } catch (error) {
-      console.error(`\n[${time()}] ${reason} → ошибка:`, error)
-    }
-  }
-
-  await run('старт')
-
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const trigger = (reason: string): void => {
-    clearTimeout(timer)
-    timer = setTimeout(() => void run(reason), 80)
-  }
-
-  watch(appRoot, { recursive: true }, (_event, filename) => {
-    if (!filename) return
-    if (!filename.endsWith('.tsx') && !filename.endsWith('.ts')) return
-    if (filename.includes('node_modules')) return
-    if (own.has(path.resolve(appRoot, filename))) return // свой выхлоп
-    trigger(filename)
+    },
+    onError: (error, reason) => {
+      console.error(`\n[${time()}] ${reason} → error:`, error)
+    },
   })
-
-  // конфиг может лежать вне appRoot (например, в соседнем пакете)
-  const config = await loadConfig(configArg)
-  if (!config.configFile.startsWith(appRoot + path.sep)) {
-    watch(path.dirname(config.configFile), (_event, filename) => {
-      if (filename === path.basename(config.configFile)) trigger(filename)
-    })
-  }
-
-  console.log(`watcher: слежу за ${path.relative(process.cwd(), appRoot) || '.'}`)
+  console.log(
+    `watcher: watching ${path.relative(process.cwd(), watcher.appRoot) || '.'}`
+  )
 }
 
 const migrate = async (): Promise<void> => {
   const fromDir = positional[0] && path.resolve(positional[0])
   if (!fromDir || !fs.existsSync(fromDir)) {
     throw new Error(
-      'esm-styles migrate <папка-с-v1-стилями> [config] [--into <подпапка>]'
+      'esm-styles migrate <folder-with-v1-styles> [config] [--into <subfolder>]'
     )
   }
   // v1-этаж обычно ложится в свою подпапку стилей: без этого дерево
@@ -153,7 +126,7 @@ const migrate = async (): Promise<void> => {
       rel.replace(/\.styles\.mjs$/, '.styles.ts')
     )
     if (fs.existsSync(target)) {
-      allNotes.push(`${rel} — пропущен: ${path.relative(process.cwd(), target)} уже существует`)
+      allNotes.push(`${rel} — skipped: ${path.relative(process.cwd(), target)} already exists`)
       continue
     }
     const source = fs.readFileSync(path.join(fromDir, rel), 'utf8')
@@ -173,7 +146,7 @@ const migrate = async (): Promise<void> => {
         if (parent === dir) break
         dir = parent
       }
-      notes = [...notes, `${rel} — импорт ${spec} не разрешён — руками`]
+      notes = [...notes, `${rel} — the import ${spec} could not be resolved — do it by hand`]
       return original
     })
 
@@ -189,18 +162,88 @@ const migrate = async (): Promise<void> => {
     allNotes.push(...notes)
   }
 
-  console.log(`мигрировано: ${written} из ${sources.length}`)
+  console.log(`migrated: ${written} of ${sources.length}`)
   if (allNotes.length) {
-    console.log(`\nруками (${allNotes.length}):`)
+    console.log(`\nby hand (${allNotes.length}):`)
     for (const n of allNotes) console.log(`  ${n}`)
   }
   console.log(
-    '\nдальше: прогони форматтер, затем esm-styles build — красное у tsc' +
-      ' и жёлтое у линтера = план ручной доводки'
+    '\nnext: run the formatter, then esm-styles build — red from tsc' +
+      ' and warnings from the linter are your manual finishing plan'
   )
 }
 
+/**
+ * Скилл для агентов лежит в пакете, но npm скиллы не устанавливает: Claude
+ * Code читает их из ~/.claude/skills или .claude/skills проекта.
+ *
+ * В проект — ОТНОСИТЕЛЬНАЯ ссылка на node_modules: её можно закоммитить,
+ * у коллеги она укажет в его собственный node_modules, и скилл всегда той же
+ * версии, что и установленный пакет. Абсолютная ссылка коммитится бессмысленно
+ * — путь чужой машины.
+ *
+ * Глобально — КОПИЯ: глобальный скилл переживает и удаление того проекта,
+ * из которого его поставили, и снос его node_modules. Ценой того, что после
+ * обновления пакета команду надо позвать снова — о чём и говорим вслух.
+ */
+const skill = async (): Promise<void> => {
+  const source = path.join(v2Root, 'skill')
+  if (!fs.existsSync(path.join(source, 'SKILL.md'))) {
+    throw new Error(`the skill is not in the package: ${source}`)
+  }
+  const global = args.includes('--global')
+  const target = global
+    ? path.join(os.homedir(), '.claude', 'skills', 'esm-styles-v2')
+    : path.resolve(positional[0] ?? '.', '.claude', 'skills', 'esm-styles-v2')
+
+  fs.mkdirSync(path.dirname(target), { recursive: true })
+  if (fs.lstatSync(target, { throwIfNoEntry: false })) {
+    fs.rmSync(target, { recursive: true, force: true })
+  }
+
+  if (global) {
+    fs.cpSync(source, target, { recursive: true, dereference: true })
+    console.log(
+      `skill copied: ${target}\n` +
+        'available in every project of this user; ' +
+        'run this again after upgrading the package'
+    )
+    return
+  }
+
+  const relative = path.relative(path.dirname(target), source)
+  fs.symlinkSync(relative, target)
+  console.log(
+    `skill linked: ${target} → ${relative}\n` +
+      'commit .claude/skills/ and the whole team gets it — ' +
+      'the link is relative, so it points at their own node_modules'
+  )
+}
+
+const usage = [
+  'esm-styles — a seeing CSS compiler: .tsx + .styles.ts pairs',
+  '',
+  '  esm-styles build [config]     everything: references, types, CSS, diagnostics',
+  '  esm-styles watch [config]     the same, continuously',
+  '  esm-styles gen   [config]     only the $-references and esm-styles-env.ts',
+  '  esm-styles css   [config]     only the CSS, floor by floor',
+  '  esm-styles lint  [config]     only the warnings (--all adds the weak signals)',
+  '  esm-styles migrate <dir>      v1 .styles.mjs → v2 .styles.ts',
+  '  esm-styles skill [dir]        link the agent skill into .claude/skills (--global)',
+  '',
+  '[config] defaults to ./esm-styles.config.ts',
+  'Docs: README.md and NOTATION.md inside the package.',
+].join('\n')
+
+const help = async (): Promise<void> => {
+  console.log(usage)
+}
+
 const commands: Record<string, () => Promise<void>> = {
+  help,
+  '--help': help,
+  '-h': help,
+  skill,
   build,
   watch: watchMode,
   gen,
@@ -211,10 +254,7 @@ const commands: Record<string, () => Promise<void>> = {
 
 const run = commands[command]
 if (!run) {
-  console.error(
-    `неизвестная команда «${command}»\n` +
-      `команды: build | watch | gen | css | lint — [путь/к/esm-styles.config.ts]`
-  )
+  console.error(`unknown command "${command}"\n\n${usage}`)
   process.exit(1)
 }
 try {

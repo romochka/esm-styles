@@ -264,3 +264,77 @@ test('носитель ниже корня не мешает', () => {
   assert.equal(c.root.tag, 'div')
   assert.equal(c.rootTagKnown, true)
 })
+
+test('разметка, собранная в const, попадает в скелет', () => {
+  const [story] = extract(
+    `
+      export const Story = ({ mobile }: { mobile?: boolean }) => {
+        const center = mobile
+          ? <button className="current">x</button>
+          : <span className="current">x</span>
+        const tail = <em className="tail" />
+        return (
+          <article className="Story">
+            <div className="pager">
+              {center}
+              {tail}
+            </div>
+          </article>
+        )
+      }
+  `)
+  const pager = story.root.children[0]
+  assert.deepEqual(pager.classes, ['pager'])
+  assert.deepEqual(
+    pager.children.map((c) => `${c.tag}.${c.classes.join('.')}`).sort(),
+    ['button.current', 'em.tail', 'span.current']
+  )
+})
+
+test('в вызовы и свойства за разметкой не заходим', () => {
+  const [story] = extract(
+    `
+      const icons = { star: <i className="star" /> }
+      const render = () => <b className="bold" />
+      export const Story = () => (
+        <article className="Story">
+          <div className="box">{icons.star}{render()}</div>
+        </article>
+      )
+  `)
+  const box = story.root.children[0]
+  // переменная внутри вызова или обращения к свойству значит что угодно —
+  // притащить оттуда JSX означало бы соврать о разметке
+  assert.deepEqual(box.children, [])
+})
+
+test('ранние возвраты — варианты одного места, а не один корень', () => {
+  const [option] = extract(`
+    export const Option = ({ active, href }: { active?: boolean; href?: string }) => {
+      if (!active && !href) return null
+      if (active) return <span className="option active">a</span>
+      if (!href) return <span className="option disabled">d</span>
+      return <a className="option" href={href}>l</a>
+    }
+  `)
+  // прозрачный: класса-имени нет — все ветки вклеятся владельцу
+  assert.equal(option.styled, false)
+  assert.equal(option.root.tag, '#fragment')
+  assert.deepEqual(
+    option.root.children.map((c) => `${c.tag}.${c.classes.join('.')}`).sort(),
+    ['a.option', 'span.option.active.disabled']
+  )
+})
+
+test('носитель класса-имени ищется по всем ветвям', () => {
+  const [box] = extract(`
+    export const Box = ({ wide }: { wide?: boolean }) => {
+      if (wide) return <section className="Box wide"><p>x</p></section>
+      return <section className="Box"><em>y</em></section>
+    }
+  `)
+  assert.equal(box.styled, true)
+  assert.equal(box.root.tag, 'section')
+  assert.deepEqual(box.root.classes, ['wide'])
+  assert.deepEqual(box.root.children.map((c) => c.tag).sort(), ['em', 'p'])
+})

@@ -4,19 +4,24 @@
     {
       "name": "esm-dream",
       "runtimeExecutable": "node",
-      "runtimeArgs": ["v2/src/serve.ts"],
+      "runtimeArgs": [
+        "v2/src/serve.ts"
+      ],
       "port": 4321
     },
     {
-      "name": "truestory-web",
+      "name": "truestory-beta-5174",
       "runtimeExecutable": "npm",
       "runtimeArgs": [
         "run",
         "dev",
         "--prefix",
-        "/Users/romochka/Multiverse/truestory-newstyles/packages/web"
+        "/Users/romochka/Multiverse/truestory-sandbox/packages/web",
+        "--",
+        "--port",
+        "5174"
       ],
-      "port": 5173
+      "port": 5174
     }
   ]
 }

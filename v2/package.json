@@ -1,7 +1,7 @@
 {
   "name": "esm-styles",
-  "version": "2.0.0-alpha.0",
-  "description": "Зрячий CSS-компилятор: пары .tsx + .styles.ts, скелеты разметки, типы и диагностика",
+  "version": "2.0.0-alpha.12",
+  "description": "A seeing CSS compiler: .tsx + .styles.ts pairs, markup skeletons, types and diagnostics",
   "type": "module",
   "engines": {
     "node": ">=23.6"
@@ -22,6 +22,10 @@
       "types": "./dist/cl.d.ts",
       "default": "./dist/cl.js"
     },
+    "./vite": {
+      "types": "./dist/vite.d.ts",
+      "default": "./dist/vite.js"
+    },
     "./plugin": {
       "default": "./plugin/index.js"
     },
@@ -35,7 +39,10 @@
   "files": [
     "dist",
     "plugin",
-    "NOTATION.md"
+    "skill",
+    "NOTATION.md",
+    "NOTATION.ru.md",
+    "README.ru.md"
   ],
   "scripts": {
     "build": "rm -rf dist && tsc -p tsconfig.build.json && node src/build-plugin.ts",

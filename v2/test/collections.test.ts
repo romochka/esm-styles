@@ -109,7 +109,7 @@ test('согласованность: токен-сирота в не-дефол
   }
   const warnings = checkCollections([broken])
   assert.equal(warnings.length, 1)
-  assert.match(warnings[0].message, /«oops» отсутствует в каноне/)
+  assert.match(warnings[0].message, /"oops" is missing from the canon/)
 })
 
 test('согласованность: нецветовой токен с диффом в colorScheme — жёлтое', () => {
@@ -123,5 +123,5 @@ test('согласованность: нецветовой токен с диф�
   }
   const warnings = checkCollections([odd])
   assert.equal(warnings.length, 1)
-  assert.match(warnings[0].message, /light-dark\(\) неприменим/)
+  assert.match(warnings[0].message, /light-dark\(\) does not apply/)
 })
