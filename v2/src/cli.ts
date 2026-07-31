@@ -201,7 +201,29 @@ const skill = async (): Promise<void> => {
   )
 }
 
+const usage = [
+  'esm-styles — a seeing CSS compiler: .tsx + .styles.ts pairs',
+  '',
+  '  esm-styles build [config]     everything: references, types, CSS, diagnostics',
+  '  esm-styles watch [config]     the same, continuously',
+  '  esm-styles gen   [config]     only the $-references and esm-styles-env.ts',
+  '  esm-styles css   [config]     only the CSS, floor by floor',
+  '  esm-styles lint  [config]     only the warnings (--all adds the weak signals)',
+  '  esm-styles migrate <dir>      v1 .styles.mjs → v2 .styles.ts',
+  '  esm-styles skill [dir]        link the agent skill into .claude/skills (--global)',
+  '',
+  '[config] defaults to ./esm-styles.config.ts',
+  'Docs: README.md and NOTATION.md inside the package.',
+].join('\n')
+
+const help = async (): Promise<void> => {
+  console.log(usage)
+}
+
 const commands: Record<string, () => Promise<void>> = {
+  help,
+  '--help': help,
+  '-h': help,
   skill,
   build,
   watch: watchMode,
@@ -213,10 +235,7 @@ const commands: Record<string, () => Promise<void>> = {
 
 const run = commands[command]
 if (!run) {
-  console.error(
-    `unknown command "${command}"\n` +
-      `commands: build | watch | gen | css | lint | migrate | skill`
-  )
+  console.error(`unknown command "${command}"\n\n${usage}`)
   process.exit(1)
 }
 try {
