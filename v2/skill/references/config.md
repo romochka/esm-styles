@@ -127,6 +127,7 @@ esm-styles gen   [config]    # only the $-references and esm-styles-env.ts
 esm-styles css   [config]    # only the CSS
 esm-styles lint  [config]    # only the warnings (--all adds the weak signals)
 esm-styles migrate <dir>     # v1 .styles.mjs → v2 .styles.ts
+esm-styles skill [dir]       # link this skill into .claude/skills (--global)
 ```
 
 `esm-styles-env.ts` — the generated environment: the `Markup` skeletons, the

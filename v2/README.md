@@ -90,6 +90,17 @@ to the running tsserver, and the one bundled with the editor does not reach
 the project's `node_modules`. In VSCode: "TypeScript: Select TypeScript
 Version" → "Use Workspace Version".
 
+## The skill for agents
+
+The package ships an Agent Skill that teaches this notation — the grammar for
+quick edits, and how to design a pair when writing a new component. npm does
+not install skills, so link it once:
+
+```sh
+npx esm-styles skill            # into this project's .claude/skills — commit it
+npx esm-styles skill --global   # into ~/.claude/skills for every project
+```
+
 ## Status
 
 Alpha. The notation is settled and proven on a production project, but the

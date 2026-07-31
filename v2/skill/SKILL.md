@@ -194,6 +194,11 @@ And three habits worth unlearning even though they compile:
 - **A class for every element.** You have the tree; use it. `header > h1` needs
   no class on the `h1`. Classes are for *states and variants* (`urgent`,
   `compact`, `isLoading`), not for addressing.
+- **The wrapper `div` "just to group these two".** Usually the group means
+  something and has an element (`header`, `section`, `figure`, `fieldset`), or
+  the parent's grid can place the children directly and the wrapper is not
+  needed at all. If it truly must stay, leave it a bare `div` — the compiler
+  addresses it by path, so it needs no class.
 - **`div` for everything.** The compiler builds selectors out of tags, so
   semantic markup makes both the HTML and the styles readable: `article > header
   > h1` says what it is; `div > div > div` says nothing and forces you back into

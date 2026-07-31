@@ -51,6 +51,49 @@ Reach for a class when the element has a **state or a variant**
 elements of the same tag genuinely differ in role. Not to give an element a
 name it already has.
 
+### The wrapper you were about to add
+
+The `div` that groups two or three elements "so they can be laid out together"
+is the most common way honest markup starts to rot. Before adding one, three
+questions in order:
+
+**Does the group mean something?** Then it has an element. A heading with its
+subtitle is a `header`; a set of related controls is a `fieldset`; an image
+with its caption is a `figure`; a self-contained block is a `section`; a list
+of pairs is a `dl`. The element names the group, and no class is needed.
+
+**Can the layout absorb it?** Very often the wrapper exists only to be a flex
+or grid item. Modern layout does not need it: give the parent
+`grid-template-areas` and place children directly, or use `display: contents`
+on a group that must exist in the DOM for other reasons. One less element is
+one less thing to name, address and keep in sync.
+
+**If it genuinely has to stay** — a scroll container, a positioning context, a
+transform boundary — leave it a bare `div` and do not name it. The compiler
+addresses it by path: `div: { … }` is a perfectly good key when it is the only
+`div` among its siblings. A class like `info` or `wrapper` adds a name that
+says nothing the position did not already say.
+
+```tsx
+// ❌ a wrapper that means nothing, wearing a name that means nothing
+<article className="ProductCard">
+  <img … />
+  <div className="info">
+    <h3>{name}</h3>
+    <p className="price">{price}</p>
+  </div>
+</article>
+
+// ✅ the group means something, so it has an element
+<article className="ProductCard">
+  <img … />
+  <header>
+    <h3>{name}</h3>
+    <data value={price}>{price}</data>
+  </header>
+</article>
+```
+
 Semantic elements worth remembering, because they remove classes:
 `article`, `section`, `header`, `footer`, `main`, `aside`, `nav`, `figure`,
 `figcaption`, `time`, `address`, `dialog`, `details`/`summary`, `ul`/`li`,

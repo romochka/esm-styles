@@ -6,11 +6,13 @@
 //   esm-styles css   [config]   справочники + CSS по этажам
 //   esm-styles lint  [config]   жёлтая диагностика (--all — и слабые сигналы)
 //   esm-styles migrate <из> [config]   v1 .styles.mjs → v2 .styles.ts
+//   esm-styles skill [папка] [--global]  подключить скилл для агентов
 // [config] — путь к esm-styles.config.ts; по умолчанию ищется в cwd.
 
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
-import { loadConfig } from './config.ts'
+import { loadConfig, v2Root } from './config.ts'
 import {
   loadCollections,
   emitRefs,
@@ -171,7 +173,36 @@ const migrate = async (): Promise<void> => {
   )
 }
 
+/**
+ * Скилл для агентов лежит в пакете, но npm скиллы не устанавливает: Claude
+ * Code читает их из ~/.claude/skills или .claude/skills проекта и умеет ходить
+ * по симлинкам. Значит установка — это одна ссылка, и делать её руками каждому
+ * незачем.
+ */
+const skill = async (): Promise<void> => {
+  const source = path.join(v2Root, 'skill')
+  if (!fs.existsSync(path.join(source, 'SKILL.md'))) {
+    throw new Error(`the skill is not in the package: ${source}`)
+  }
+  const global = args.includes('--global')
+  const target = global
+    ? path.join(os.homedir(), '.claude', 'skills', 'esm-styles-v2')
+    : path.resolve(positional[0] ?? '.', '.claude', 'skills', 'esm-styles-v2')
+
+  fs.mkdirSync(path.dirname(target), { recursive: true })
+  const existing = fs.existsSync(target) || fs.lstatSync(target, { throwIfNoEntry: false })
+  if (existing) fs.rmSync(target, { recursive: true, force: true })
+  fs.symlinkSync(source, target)
+  console.log(
+    `skill linked: ${target} → ${source}\n` +
+      (global
+        ? 'available in every project of this user'
+        : 'commit .claude/skills/ and the whole team gets it')
+  )
+}
+
 const commands: Record<string, () => Promise<void>> = {
+  skill,
   build,
   watch: watchMode,
   gen,
@@ -184,7 +215,7 @@ const run = commands[command]
 if (!run) {
   console.error(
     `unknown command "${command}"\n` +
-      `commands: build | watch | gen | css | lint — [path/to/esm-styles.config.ts]`
+      `commands: build | watch | gen | css | lint | migrate | skill`
   )
   process.exit(1)
 }
