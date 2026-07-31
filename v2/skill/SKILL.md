@@ -125,6 +125,36 @@ Five rules behind that:
 5. **The combinator is yours to write.** Want a descendant? `' .x'` with a
    leading space. Want to skip a level explicitly? `'> div'`.
 
+### Components from libraries
+
+A PascalCase key compiles to `.Name`, and that only matches if the component
+puts the class `Name` on its own root. Your own pairs do. A library component —
+react-router's `<Link>`, a design-system `<Button>` — does not, so the rule
+compiles and matches nothing:
+
+```ts
+nav: { Link: { color: 'red' } }   // → nav > .Link — matches nothing
+```
+
+Three ways out, in order of preference:
+
+```ts
+// 1. the config, when the component's DOM root is known and it forwards
+//    className and children — then it becomes transparent and you style the tag
+renders: { Link: 'a', NavLink: 'a' }   // in esm-styles.config.ts
+nav: { a: { color: 'red' } }           // → nav > a
+
+// 2. put the class on it where it is used — now .Link is real
+<Link className="Link" to="/">        // in the markup
+```
+
+3. If neither fits, the component owns its looks and you position it from
+outside only (`margin`, `gridArea`) — which is the same rule as for your own
+components.
+
+The linter reports this case, so you will not ship the dead version by
+accident.
+
 ## Do not name a class after a tag
 
 `title`, `header`, `label`, `main`, `time`, `address` are tags. A bare key with

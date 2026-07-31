@@ -148,6 +148,9 @@ Version" → "Use Workspace Version".
 
 ## The skill for agents
 
+If an agent is going to write styles in this project, give it the skill first —
+the notation is unusual enough that guessing it wastes everyone's time.
+
 The package ships an Agent Skill that teaches this notation — the grammar for
 quick edits, and how to design a pair when writing a new component. npm does
 not install skills, so link it once:

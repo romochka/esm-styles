@@ -122,6 +122,12 @@ If you want a child to look different in this context, give it a prop
 one rule true: to find out why something looks the way it does, you open one
 file.
 
+This holds for **your** components, whose root carries their name as a class.
+A component from a library does not do that, so `Link: {…}` compiles to `.Link`
+and matches nothing — declare it in the config instead
+(`renders: { Link: 'a' }`), which makes it transparent, and style the tag it
+renders. See the grammar in SKILL.md.
+
 A component becomes a boundary by carrying a class with its own name
 (`className="Byline"` or `cl('Byline', …)`). A helper component without such a
 class is **transparent**: its markup is spliced into the owner's skeleton at
