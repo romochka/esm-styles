@@ -175,9 +175,16 @@ const migrate = async (): Promise<void> => {
 
 /**
  * Скилл для агентов лежит в пакете, но npm скиллы не устанавливает: Claude
- * Code читает их из ~/.claude/skills или .claude/skills проекта и умеет ходить
- * по симлинкам. Значит установка — это одна ссылка, и делать её руками каждому
- * незачем.
+ * Code читает их из ~/.claude/skills или .claude/skills проекта.
+ *
+ * В проект — ОТНОСИТЕЛЬНАЯ ссылка на node_modules: её можно закоммитить,
+ * у коллеги она укажет в его собственный node_modules, и скилл всегда той же
+ * версии, что и установленный пакет. Абсолютная ссылка коммитится бессмысленно
+ * — путь чужой машины.
+ *
+ * Глобально — КОПИЯ: глобальный скилл переживает и удаление того проекта,
+ * из которого его поставили, и снос его node_modules. Ценой того, что после
+ * обновления пакета команду надо позвать снова — о чём и говорим вслух.
  */
 const skill = async (): Promise<void> => {
   const source = path.join(v2Root, 'skill')
@@ -190,14 +197,26 @@ const skill = async (): Promise<void> => {
     : path.resolve(positional[0] ?? '.', '.claude', 'skills', 'esm-styles-v2')
 
   fs.mkdirSync(path.dirname(target), { recursive: true })
-  const existing = fs.existsSync(target) || fs.lstatSync(target, { throwIfNoEntry: false })
-  if (existing) fs.rmSync(target, { recursive: true, force: true })
-  fs.symlinkSync(source, target)
+  if (fs.lstatSync(target, { throwIfNoEntry: false })) {
+    fs.rmSync(target, { recursive: true, force: true })
+  }
+
+  if (global) {
+    fs.cpSync(source, target, { recursive: true, dereference: true })
+    console.log(
+      `skill copied: ${target}\n` +
+        'available in every project of this user; ' +
+        'run this again after upgrading the package'
+    )
+    return
+  }
+
+  const relative = path.relative(path.dirname(target), source)
+  fs.symlinkSync(relative, target)
   console.log(
-    `skill linked: ${target} → ${source}\n` +
-      (global
-        ? 'available in every project of this user'
-        : 'commit .claude/skills/ and the whole team gets it')
+    `skill linked: ${target} → ${relative}\n` +
+      'commit .claude/skills/ and the whole team gets it — ' +
+      'the link is relative, so it points at their own node_modules'
   )
 }
 
