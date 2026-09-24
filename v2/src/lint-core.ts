@@ -17,6 +17,7 @@
 import path from 'node:path'
 import ts from 'typescript'
 import { diskHost, type SourceHost } from './host.ts'
+import { prune, type ParseCache } from './parse-cache.ts'
 import type { Project, ProjectComponent } from './pipeline.ts'
 import type { SkeletonNode } from './skeleton.ts'
 import {
@@ -67,6 +68,8 @@ export type LintOptions = {
   /** позвать на каждый разобранный ключ: обход и так знает, чем ключ
    *  оказался, а второй такой обход неминуемо разъехался бы с этим */
   onKey?: (token: KeyToken) => void
+  /** разобранное прошлыми сборками: стиль с тем же текстом не разбирается */
+  parseCache?: ParseCache
 }
 
 type Match = {
@@ -200,12 +203,19 @@ export const lintProject = (
   const loadSource = (abs: string): ts.SourceFile | null => {
     if (!sourceCache.has(abs)) {
       const text = host.readFile(abs)
-      sourceCache.set(
-        abs,
-        text === undefined
-          ? null
+      let sf: ts.SourceFile | null = null
+      if (text !== undefined) {
+        // дерево стиля линтер только читает, поэтому его можно отдавать
+        // из кэша как есть, без копии
+        const hit = opts.parseCache?.styles.get(abs)
+        sf = hit && hit.text === text
+          ? hit.sf
           : ts.createSourceFile(abs, text, ts.ScriptTarget.Latest, true)
-      )
+        if (opts.parseCache && sf !== hit?.sf) {
+          opts.parseCache.styles.set(abs, { text, sf })
+        }
+      }
+      sourceCache.set(abs, sf)
     }
     return sourceCache.get(abs)!
   }
@@ -799,6 +809,9 @@ export const lintProject = (
     }
   }
 
+  if (opts.parseCache) {
+    prune(opts.parseCache.styles, new Set(sourceCache.keys()))
+  }
   return warnings
 }
 

@@ -4,7 +4,8 @@
 
 import path from 'node:path'
 import ts from 'typescript'
-import { extractComponents, extractImports, mergeNode } from './skeleton.ts'
+import { extractFile, mergeNode } from './skeleton.ts'
+import { prune, type ParseCache } from './parse-cache.ts'
 import { diskHost, type SourceHost } from './host.ts'
 import type {
   ComponentSkeleton,
@@ -58,7 +59,9 @@ const findSlot = (node: SkeletonNode): SkeletonNode | undefined => {
 export const loadProject = (
   appRoot: string,
   renders: Record<string, string> = {},
-  host: SourceHost = diskHost
+  host: SourceHost = diskHost,
+  /** разобранное прошлыми сборками: файл с тем же текстом не разбирается */
+  cache?: ParseCache
 ): Project => {
   const tsxFiles = host
     .listFiles(appRoot, ['.tsx'])
@@ -67,15 +70,22 @@ export const loadProject = (
 
   const components: ProjectComponent[] = []
   const importsBySource = new Map<string, Map<string, string>>()
+  const touched = new Set<string>()
   for (const rel of tsxFiles) {
     const abs = path.join(appRoot, rel)
     const text = host.readFile(abs)
     if (text === undefined) continue
-    for (const skeleton of extractComponents(abs, text)) {
-      components.push({ ...skeleton, source: rel })
-    }
-    importsBySource.set(rel, extractImports(abs, text))
+    touched.add(abs)
+    const hit = cache?.markup.get(abs)
+    const entry = hit && hit.text === text ? hit : { text, ...extractFile(abs, text) }
+    if (cache && entry !== hit) cache.markup.set(abs, entry)
+    // Конвейер дальше вклеивает и сливает узлы, а разобранное должно
+    // пережить эту сборку нетронутым — поэтому из кэша отдаём копию.
+    const own = cache ? structuredClone(entry.components) : entry.components
+    for (const skeleton of own) components.push({ ...skeleton, source: rel })
+    importsBySource.set(rel, cache ? new Map(entry.imports) : entry.imports)
   }
+  if (cache) prune(cache.markup, touched)
   const fileSet = new Set(tsxFiles)
 
   const byName = new Map<string, ProjectComponent[]>()

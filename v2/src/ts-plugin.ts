@@ -17,13 +17,19 @@
 import path from 'node:path'
 import type ts from 'typescript'
 import { loadProject } from './pipeline.ts'
+import { createParseCache, type ParseCache } from './parse-cache.ts'
 import {
   lintProject,
   type KeyKind,
   type KeyToken,
   type Warning,
 } from './lint-core.ts'
-import type { SourceHost } from './host.ts'
+import {
+  recordingHost,
+  sameAnswers,
+  type HostRead,
+  type SourceHost,
+} from './host.ts'
 
 type PluginConfig = {
   /** путь к esm-styles.config.ts относительно tsconfig — источник остальных
@@ -89,6 +95,22 @@ const DEFAULT_HIGHLIGHT: Record<KeyKind, TokenTypeName | false> = {
  *  а число нужно, чтобы редактор умел прятать нас целиком. */
 const DIAGNOSTIC_CODE = 900001
 const SOURCE = 'esm-styles'
+
+type Picture = {
+  /** чтения, из которых картина собрана: совпадут ответы — совпадёт и она */
+  reads: HostRead[]
+  byFile: Map<string, Warning[]>
+  tokens: Map<string, KeyToken[]>
+}
+
+/**
+ * Картина общая на процесс. Плагин прописан в каждом tsconfig, где лежат
+ * наши файлы, — в боевом проекте это проект приложения и проект стилей,
+ * и tsserver держит их в одном процессе. Раньше каждый экземпляр собирал
+ * свою картину, хотя файлы у них одни и те же; теперь первый собирает,
+ * второй берёт готовое. Ключ — всё, от чего картина зависит.
+ */
+const shared = new Map<string, { cache: ParseCache; picture?: Picture }>()
 
 const init = ({ typescript: tsMod }: { typescript: typeof ts }) => {
   const create = (info: ts.server.PluginCreateInfo): ts.LanguageService => {
@@ -199,73 +221,74 @@ const init = ({ typescript: tsMod }: { typescript: typeof ts }) => {
     )
     const renders = config.renders ?? fromFile.renders ?? {}
 
-    // Пересчитываем на смену версии проекта: tsserver дёргает диагностику
-    // по нескольку раз на файл, а картина у нас общая для всего проекта.
+    // Устарела ли картина, решаем не по версии проекта и не по таймеру,
+    // а переигрыванием чтений прошлой сборки: те же ответы — та же картина.
+    // Так ловится всё сразу: правка в соседнем проекте (его версию наш
+    // проект не видит), изменение на диске, новый или удалённый файл.
+    // А если что-то поменялось, заново разбираются только изменившиеся
+    // файлы — остальные берутся из кэша разбора.
     //
-    // Версии одного проекта мало: разметка и стили нередко лежат в разных
-    // tsconfig'ах (в боевом проекте .tsx — в проекте приложения, .styles.ts —
-    // в своём), и правка в чужом проекте нашу версию не двигает. Поэтому
-    // ещё и срок годности: пачка запросов подряд обслуживается кэшем,
-    // а правка по соседству доезжает через полторы секунды.
-    const MAX_AGE = 1500
-    type Picture = {
-      version: string
-      at: number
-      byFile: Map<string, Warning[]>
-      tokens: Map<string, KeyToken[]>
-    }
-    let cache: Picture | undefined
+    // Раньше тут стоял срок годности 1.5 с, и по его истечении проект
+    // разбирался целиком заново, даже если не изменилось ничего. Вместе
+    // с двумя экземплярами плагина это давало сотни разборов на правку:
+    // утечки не было, но сборщик мусора не успевал, и tsserver раздувался
+    // до гигабайтов.
+    const key = [appRoot, stylesDir, JSON.stringify(renders), !!config.all].join('\0')
+    if (!shared.has(key)) shared.set(key, { cache: createParseCache() })
+    const state = shared.get(key)!
 
     const picture = (fileName: string): Picture => {
-      const version = info.project.getProjectVersion()
-      if (cache?.version !== version || Date.now() - cache.at > MAX_AGE) {
-        const started = Date.now()
-        const byFile = new Map<string, Warning[]>()
-        const tokens = new Map<string, KeyToken[]>()
-        try {
-          const project = loadProject(appRoot, renders, host)
-          const warnings = lintProject(project, {
-            appRoot,
-            stylesDir,
-            cwd: appRoot,
-            all: config.all,
-            host,
-            onKey: (token) => {
-              const list = tokens.get(token.fileName)
-              if (list) list.push(token)
-              else tokens.set(token.fileName, [token])
-            },
-          })
-          for (const w of warnings) {
-            const list = byFile.get(w.fileName)
-            if (list) list.push(w)
-            else byFile.set(w.fileName, [w])
-          }
-          log(
-            `${project.styled.length} boundaries, ${warnings.length} warnings ` +
-              `in ${Date.now() - started} ms`
-          )
-        } catch (error) {
-          // Падать нельзя: сломанный плагин уносит с собой всю языковую
-          // службу. Показываем поломку как одну диагностику на текущем файле.
-          const message = error instanceof Error ? error.message : String(error)
-          log(`failure: ${message}`)
-          byFile.set(fileName, [
-            {
-              file: fileName,
-              fileName,
-              line: 1,
-              col: 1,
-              start: 0,
-              length: 0,
-              message: `esm-styles: ${message}`,
-              severity: 'error',
-            },
-          ])
-        }
-        cache = { version, at: Date.now(), byFile, tokens }
+      if (state.picture && sameAnswers(host, state.picture.reads)) {
+        return state.picture
       }
-      return cache
+      const started = Date.now()
+      const recording = recordingHost(host)
+      const byFile = new Map<string, Warning[]>()
+      const tokens = new Map<string, KeyToken[]>()
+      try {
+        const project = loadProject(appRoot, renders, recording.host, state.cache)
+        const warnings = lintProject(project, {
+          appRoot,
+          stylesDir,
+          cwd: appRoot,
+          all: config.all,
+          host: recording.host,
+          parseCache: state.cache,
+          onKey: (token) => {
+            const list = tokens.get(token.fileName)
+            if (list) list.push(token)
+            else tokens.set(token.fileName, [token])
+          },
+        })
+        for (const w of warnings) {
+          const list = byFile.get(w.fileName)
+          if (list) list.push(w)
+          else byFile.set(w.fileName, [w])
+        }
+        log(
+          `${project.styled.length} boundaries, ${warnings.length} warnings ` +
+            `in ${Date.now() - started} ms`
+        )
+      } catch (error) {
+        // Падать нельзя: сломанный плагин уносит с собой всю языковую
+        // службу. Показываем поломку как одну диагностику на текущем файле.
+        const message = error instanceof Error ? error.message : String(error)
+        log(`failure: ${message}`)
+        byFile.set(fileName, [
+          {
+            file: fileName,
+            fileName,
+            line: 1,
+            col: 1,
+            start: 0,
+            length: 0,
+            message: `esm-styles: ${message}`,
+            severity: 'error',
+          },
+        ])
+      }
+      state.picture = { reads: recording.log, byFile, tokens }
+      return state.picture
     }
 
     const warningsFor = (fileName: string): Warning[] =>

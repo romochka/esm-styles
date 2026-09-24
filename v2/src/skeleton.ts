@@ -682,12 +682,8 @@ const findRootJsx = (
   return out
 }
 
-/** Извлекает скелеты всех PascalCase-компонентов файла, возвращающих JSX. */
-export const extractComponents = (
-  filePath: string,
-  sourceText: string
-): ComponentSkeleton[] => {
-  const sourceFile = ts.createSourceFile(
+const parseTsx = (filePath: string, sourceText: string): ts.SourceFile =>
+  ts.createSourceFile(
     filePath,
     sourceText,
     ts.ScriptTarget.Latest,
@@ -695,6 +691,24 @@ export const extractComponents = (
     ts.ScriptKind.TSX
   )
 
+/** Извлекает скелеты всех PascalCase-компонентов файла, возвращающих JSX. */
+export const extractComponents = (
+  filePath: string,
+  sourceText: string
+): ComponentSkeleton[] => componentsOf(parseTsx(filePath, sourceText))
+
+/** Всё, что ядро берёт из одного .tsx, — за один разбор. Разбор — самое
+ *  дорогое, что тут есть, а скелет и импорты читаются из одного и того же
+ *  дерева. */
+export const extractFile = (
+  filePath: string,
+  sourceText: string
+): { components: ComponentSkeleton[]; imports: Map<string, string> } => {
+  const sourceFile = parseTsx(filePath, sourceText)
+  return { components: componentsOf(sourceFile), imports: importsOf(sourceFile) }
+}
+
+const componentsOf = (sourceFile: ts.SourceFile): ComponentSkeleton[] => {
   const candidates: { name: string; fn: FunctionLike }[] = []
   // имена, которые в этом файле точно означают компонент: импортированные
   // и объявленные наверху. Всё остальное PascalCase в JSX — локальная
@@ -805,14 +819,9 @@ export const extractComponents = (
 export const extractImports = (
   filePath: string,
   sourceText: string
-): Map<string, string> => {
-  const sourceFile = ts.createSourceFile(
-    filePath,
-    sourceText,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TSX
-  )
+): Map<string, string> => importsOf(parseTsx(filePath, sourceText))
+
+const importsOf = (sourceFile: ts.SourceFile): Map<string, string> => {
   const imports = new Map<string, string>()
   sourceFile.forEachChild((node) => {
     if (!ts.isImportDeclaration(node) || !node.importClause) return
