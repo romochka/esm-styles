@@ -53,14 +53,24 @@ export type ComponentSkeleton = {
   /** класс-имя отдан обёртке: она кладёт его на СВОЙ корень, а нашу разметку
    *  рендерит в своём {children}. Дерево между `.Name` и разметкой — дерево
    *  обёртки; конвейер достаёт его, если обёртка из проекта. */
-  forwarded?: {
-    /** имя обёртки, как написано в JSX */
-    to: string
-    /** наша разметка — то, что уйдёт в её {children} */
-    content?: SkeletonNode
-    /** className места использования не сводится к литералам */
-    open: boolean
-  }
+  forwarded?: Forward
+  /** ветки корня, где класс-имя отдан чужому компоненту, а не элементу:
+   *  `href ? <Link className="X"> : <button className="X">`. Экстрактор
+   *  не знает, что рендерит Link, — узнает конвейер (карта renders, обёртка
+   *  из проекта); выбросить ветку значило бы соврать о теге корня */
+  alternatives?: Forward[]
+}
+
+/** Класс-имя, отданный чужому компоненту в одной ветке корня. */
+export type Forward = {
+  /** имя обёртки, как написано в JSX */
+  to: string
+  /** наша разметка — то, что уйдёт в её {children} */
+  content?: SkeletonNode
+  /** className места использования не сводится к литералам */
+  open: boolean
+  /** классы места использования (кроме неразборного) — они ляжут на корень */
+  classes: string[]
 }
 
 const kebabToCamel = (s: string): string =>
@@ -524,15 +534,17 @@ const isDynamicTag = (el: JsxEl, known: ReadonlySet<string>): boolean =>
   isComponentEl(el) && !known.has(tagNameOf(el).split('.')[0])
 
 type BoundarySearch =
-  | { kind: 'element'; node: SkeletonNode; tagKnown: boolean }
   | {
-      kind: 'forwarded'
-      to: string
-      content?: SkeletonNode
-      open: boolean
+      kind: 'element'
+      node: SkeletonNode
+      tagKnown: boolean
+      /** ветки того же места, где класс ушёл чужому компоненту */
+      alternatives: Forward[]
     }
-  /** класс отдан, но кому — не разобрать: дерева не будет */
-  | { kind: 'blind' }
+  | { kind: 'forwarded'; forward: Forward }
+  /** класс отдан нескольким чужим компонентам: дерево — только если
+   *  конвейер развернёт их все */
+  | { kind: 'blind'; alternatives: Forward[] }
   | { kind: 'none' }
 
 /**
@@ -555,18 +567,19 @@ type BoundarySearch =
  * Несколько альтернатив в одном месте (`cond ? <A/> : <B/>`) — обёртки разные,
  * а дерево у них общим быть не обязано; тут по-прежнему остаётся слепота.
  */
-const forwardedTo = (alternatives: JsxEl[]): BoundarySearch => {
-  if (alternatives.length !== 1) return { kind: 'blind' }
-  const el = alternatives[0]
+const forwardOf = (el: JsxEl): Forward => {
   const opening = ts.isJsxElement(el) ? el.openingElement : el
   let open = false
+  let classes: string[] = []
   for (const attr of opening.attributes.properties) {
     if (
       ts.isJsxAttribute(attr) &&
       attr.name.getText() === 'className' &&
       attr.initializer
     ) {
-      open = readClasses(attr.initializer).open
+      const read = readClasses(attr.initializer)
+      open = read.open
+      classes = read.words.filter(isClassWord).map(kebabToCamel)
     }
   }
   let content: SkeletonNode | undefined
@@ -576,8 +589,13 @@ const forwardedTo = (alternatives: JsxEl[]): BoundarySearch => {
     if (node.children.length || node.components.length || node.free)
       content = node
   }
-  return { kind: 'forwarded', to: tagNameOf(el), content, open }
+  return { to: tagNameOf(el), content, open, classes }
 }
+
+const forwardedTo = (alternatives: JsxEl[]): BoundarySearch =>
+  alternatives.length === 1
+    ? { kind: 'forwarded', forward: forwardOf(alternatives[0]) }
+    : { kind: 'blind', alternatives: alternatives.map(forwardOf) }
 
 const findBoundary = (
   roots: (ts.JsxElement | ts.JsxSelfClosingElement | ts.JsxFragment)[],
@@ -619,7 +637,10 @@ const findBoundary = (
       const tagKnown =
         !!node.tag && nodes.every((n) => n.tag === node.tag)
       for (const other of nodes.slice(1)) mergeNode(node, other)
-      return { kind: 'element', node, tagKnown }
+      const foreign = alternatives
+        .filter((el) => isComponentEl(el) && !isDynamicTag(el, known))
+        .map(forwardOf)
+      return { kind: 'element', node, tagKnown, alternatives: foreign }
     }
     const next: JsxEl[][] = []
     for (const slot of level) {
@@ -776,7 +797,7 @@ const componentsOf = (sourceFile: ts.SourceFile): ComponentSkeleton[] => {
         root,
         styled: true,
         rootTagKnown: false,
-        forwarded: { to: found.to, content: found.content, open: found.open },
+        forwarded: found.forward,
       })
       continue
     }
@@ -791,7 +812,13 @@ const componentsOf = (sourceFile: ts.SourceFile): ComponentSkeleton[] => {
       const root = emptyNode('')
       root.openClasses = true
       root.unknownTree = true
-      skeletons.push({ name, root, styled: true, rootTagKnown: false })
+      skeletons.push({
+        name,
+        root,
+        styled: true,
+        rootTagKnown: false,
+        alternatives: found.alternatives,
+      })
       continue
     }
 
@@ -815,7 +842,13 @@ const componentsOf = (sourceFile: ts.SourceFile): ComponentSkeleton[] => {
     // стилей. Всё, что над ним, нас не касается — селекторы вниз не смотрят.
     const root = found.node
     root.classes = root.classes.filter((c) => c !== name)
-    skeletons.push({ name, root, styled: true, rootTagKnown: found.tagKnown })
+    skeletons.push({
+      name,
+      root,
+      styled: true,
+      rootTagKnown: found.tagKnown,
+      ...(found.alternatives.length ? { alternatives: found.alternatives } : {}),
+    })
   }
   return skeletons
 }

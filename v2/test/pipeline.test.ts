@@ -170,3 +170,63 @@ test('обёртка не из проекта — слепота остаётс�
   assert.equal(island.root.unknownTree, true)
   fs.rmSync(root, { recursive: true, force: true })
 })
+
+test('renders в полиморфном корне: ветка <Link> не теряется', () => {
+  const root = makeApp({
+    'thumb.tsx': `
+      import { Link } from 'react-router'
+      export const Thumb = ({ href }: { href?: string }) =>
+        href ? (
+          <Link className="Thumb link-like" to={href}><img /><em /></Link>
+        ) : (
+          <button className="Thumb"><img /></button>
+        )
+    `,
+  })
+  const [thumb] = loadProject(root, { Link: 'a' }).styled
+  // теги веток разные — в селектор идёт только .Thumb
+  assert.equal(thumb.rootTagKnown, false)
+  assert.deepEqual(thumb.root.children.map((c) => c.tag).sort(), ['em', 'img'])
+  assert.deepEqual(thumb.root.classes, ['linkLike'])
+})
+
+test('renders в корне-единственной ветке: тег известен', () => {
+  const root = makeApp({
+    'nav.tsx': `
+      import { Link } from 'react-router'
+      export const Nav = () => <Link className="Nav" to="/"><span /></Link>
+    `,
+  })
+  const [nav] = loadProject(root, { Link: 'a' }).styled
+  assert.equal(nav.rootTagKnown, true)
+  assert.equal(nav.root.tag, 'a')
+  assert.equal(nav.root.unknownTree, undefined)
+  assert.deepEqual(nav.root.children.map((c) => c.tag), ['span'])
+})
+
+test('ветка-компонент без renders: тег корня уже не утверждаем', () => {
+  const root = makeApp({
+    'thumb.tsx': `
+      import { Link } from 'react-router'
+      export const Thumb = ({ href }: { href?: string }) =>
+        href ? <Link className="Thumb" to={href} /> : <button className="Thumb" />
+    `,
+  })
+  const [thumb] = loadProject(root).styled
+  assert.equal(thumb.rootTagKnown, false)
+})
+
+test('две ветки-компонента из renders — корень собирается из обеих', () => {
+  const root = makeApp({
+    'item.tsx': `
+      import { Link, NavLink } from 'react-router'
+      export const Item = ({ nav }: { nav?: boolean }) =>
+        nav ? <NavLink className="Item" to="/"><b /></NavLink>
+            : <Link className="Item" to="/"><i /></Link>
+    `,
+  })
+  const [item] = loadProject(root, { Link: 'a', NavLink: 'a' }).styled
+  assert.equal(item.rootTagKnown, true)
+  assert.equal(item.root.tag, 'a')
+  assert.deepEqual(item.root.children.map((c) => c.tag).sort(), ['b', 'i'])
+})

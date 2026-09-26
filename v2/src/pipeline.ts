@@ -8,6 +8,7 @@ import { extractFile, mergeNode } from './skeleton.ts'
 import { prune, type ParseCache } from './parse-cache.ts'
 import { diskHost, type SourceHost } from './host.ts'
 import type {
+  Forward,
   ComponentSkeleton,
   ComponentUsage,
   SkeletonNode,
@@ -256,28 +257,48 @@ export const loadProject = (
   /**
    * Класс-имя отдан обёртке: `<Resizer className='Island'>`. Класс лежит
    * на корне обёртки, наша разметка — в её {children}, а всё, что между, —
-   * это её собственное дерево. Обёртка из проекта, значит дерево известно:
-   * берём её скелет и вклеиваем в его слот нашу разметку.
+   * это её собственное дерево. Разворачиваем двумя путями:
    *
-   * Тег корня остаётся неизвестным: он принадлежит обёртке (и часто приходит
-   * пропом `as`), поэтому в селектор идёт только `.Name`.
+   *  - карта renders (`Link: 'a'`): обёртка библиотечная, но её корень
+   *    известен — это `<a>` с нашими классами и нашей разметкой внутри.
+   *    Тег известен;
+   *  - обёртка из проекта: берём её скелет и вклеиваем в его слот нашу
+   *    разметку. Тег остаётся неизвестным: он принадлежит обёртке (и часто
+   *    приходит пропом `as`), поэтому в селектор идёт только `.Name`.
    *
    * Возвращает undefined там, где разворачивать нечего — обёртка
-   * библиотечная, разметки в ней не видно или у неё нет {children};
-   * тогда остаётся прежняя слепота.
+   * библиотечная и не в renders, разметки в ней не видно или у неё нет
+   * {children}; тогда остаётся прежняя слепота.
    */
-  const unwrapForwarded = (
+  const expandForward = (
+    forwarded: Forward,
     entry: ProjectComponent
-  ): SkeletonNode | undefined => {
-    const forwarded = entry.forwarded
-    if (!forwarded) return undefined
+  ): { node: SkeletonNode; tagKnown: boolean } | undefined => {
+    const tag = renders[forwarded.to]
+    if (tag) {
+      const node: SkeletonNode = {
+        tag,
+        classes: forwarded.classes.filter((c) => c !== entry.name),
+        children: [],
+        components: [],
+        free: forwarded.content?.free ?? false,
+        openClasses: forwarded.open,
+        slot: false,
+      }
+      if (forwarded.content) {
+        const content = cloneNode(forwarded.content)
+        node.components = content.components
+        for (const child of content.children) attachChild(node, child)
+      }
+      // содержимое — наше, и резолвится в НАШЕМ файле
+      inlineTransparent(node, entry.source)
+      return { node, tagKnown: true }
+    }
     const target = resolveUsageTarget(forwarded.to, entry.source)
     if (!target) return undefined
     const root = cloneNode(resolveComponent(target))
     if (forwarded.content) {
       const content = cloneNode(forwarded.content)
-      // содержимое — наше, и резолвится в НАШЕМ файле; дерево обёртки уже
-      // развёрнуто в её собственном
       inlineTransparent(content, entry.source)
       if (!findSlot(root)) {
         console.warn(
@@ -293,8 +314,10 @@ export const loadProject = (
     // в покрытии
     root.classes = root.classes.filter((c) => c !== target.name)
     root.openClasses = root.openClasses || forwarded.open
-    return root
+    return { node: root, tagKnown: false }
   }
+
+  const tagKnownOf = new Map<ProjectComponent, boolean>()
 
   const resolveComponent = (entry: ProjectComponent): SkeletonNode => {
     if (resolved.has(entry)) return resolved.get(entry)!
@@ -302,19 +325,52 @@ export const loadProject = (
       throw new Error(`Cycle of transparent subcomponents through ${entry.name}`)
     }
     resolving.add(entry)
-    let root = unwrapForwarded(entry)
+    let root: SkeletonNode | undefined
+    let tagKnown = entry.rootTagKnown
+    const alternatives = entry.alternatives ?? []
+    if (entry.forwarded) {
+      const found = expandForward(entry.forwarded, entry)
+      if (found) ({ node: root, tagKnown } = found)
+    } else if (entry.root.unknownTree && alternatives.length) {
+      // класс ушёл нескольким чужим компонентам: дерево знаем, только если
+      // знаем каждого, иначе — прежняя слепота
+      const found = alternatives.map((a) => expandForward(a, entry))
+      if (found.every((f) => f)) {
+        root = found[0]!.node
+        tagKnown = found.every((f) => f!.tagKnown && f!.node.tag === root!.tag)
+        for (const f of found.slice(1)) mergeNode(root, f!.node)
+      }
+    }
     if (!root) {
       root = cloneNode(entry.root)
       inlineTransparent(root, entry.source)
+      // ветки того же места у элемента-корня: у каждой свой тег и своё
+      // дерево. Неразвёрнутую ветку не видим, но тег корня она уже
+      // не даёт утверждать
+      if (!entry.root.unknownTree) {
+        for (const a of alternatives) {
+          const found = expandForward(a, entry)
+          if (!found) {
+            tagKnown = false
+            continue
+          }
+          if (!found.tagKnown || found.node.tag !== root.tag) tagKnown = false
+          mergeNode(root, found.node)
+        }
+      }
     }
     resolving.delete(entry)
     resolved.set(entry, root)
+    tagKnownOf.set(entry, tagKnown)
     return root
   }
 
   const styled = components
     .filter((c) => c.styled)
-    .map((c) => ({ ...c, root: resolveComponent(c) }))
+    .map((c) => {
+      const root = resolveComponent(c)
+      return { ...c, root, rootTagKnown: tagKnownOf.get(c)! }
+    })
   const transparent = components.filter((c) => !c.styled)
 
   return { components, styled, transparent }
