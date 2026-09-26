@@ -649,6 +649,10 @@ const unwrapHoc = (expr: ts.Expression): FunctionLike | undefined => {
  * остальные ветки: у switch-опции так терялись оба `<span>`, и оставалась
  * только ссылка.
  *
+ * Сам возврат разбирается как место в дереве: тернарник, `&&`, скобки и const
+ * дают варианты, как у детей. Раньше здесь признавался только голый JSX, и
+ * `return href ? <a/> : <button/>` оставлял пару без корня — молча.
+ *
  * `return null` корнем не считается — unwrapJsx его отсеивает.
  */
 const findRootJsx = (
@@ -656,17 +660,20 @@ const findRootJsx = (
 ): (ts.JsxElement | ts.JsxSelfClosingElement | ts.JsxFragment)[] => {
   const body = fn.body
   if (!body) return []
-  if (!ts.isBlock(body)) {
-    const jsx = unwrapJsx(body)
-    return jsx ? [jsx] : []
-  }
   const out: (ts.JsxElement | ts.JsxSelfClosingElement | ts.JsxFragment)[] = []
+  const collect = (expr: ts.Expression): void => {
+    for (const node of throughConsts(expr, new Set())) {
+      const jsx = ts.isExpression(node) ? unwrapJsx(node) : undefined
+      if (jsx) out.push(jsx)
+    }
+  }
+  if (!ts.isBlock(body)) {
+    collect(body)
+    return out
+  }
   const visit = (node: ts.Node): void => {
     if (ts.isReturnStatement(node)) {
-      if (node.expression) {
-        const jsx = unwrapJsx(node.expression)
-        if (jsx) out.push(jsx)
-      }
+      if (node.expression) collect(node.expression)
       return
     }
     // вложенная функция возвращает своё, а не корень компонента

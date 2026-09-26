@@ -721,7 +721,27 @@ export const lintProject = (
 
         const componentName = match[1]
         const skeleton = skeletons.get(componentName)
-        if (!skeleton) continue // несуществующий Markup.X — уже красное у tsc
+        if (!skeleton) {
+          // tsc тут уже красный, но его «нет члена Markup.X» не объясняет
+          // главного: сборка эту пару молча пропустит, CSS не будет. Причина
+          // бывает двух сортов — корень есть, но без класса-имени
+          // (прозрачный компонент), или корня не видно вовсе
+          const transparent = project.transparent.some(
+            (c) => c.name === componentName
+          )
+          warn(
+            abs,
+            decl.initializer.type,
+            transparent
+              ? `${componentName}: no element of its markup carries the class ` +
+                  `"${componentName}", so the component is transparent and this ` +
+                  `pair compiles to nothing — put the class on its root`
+              : `${componentName}: no markup found for this pair, so it compiles ` +
+                  `to nothing — either there is no such component, or its root ` +
+                  `is not visible (returned from a call, for example)`
+          )
+          continue
+        }
         styledExports.add(componentName)
 
         if (decl.name.text !== componentName) {

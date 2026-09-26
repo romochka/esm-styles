@@ -219,3 +219,18 @@ test('но если класс-имя проставлен в месте исп�
   }).map((w) => w.message)
   assert.deepEqual(found, [])
 })
+
+test('пара без разметки не пропадает молча', () => {
+  const messages = lint({
+    'card.tsx': `
+      export const Plain = () => <div className="inner" />
+      export const Hidden = () => render()
+    `,
+    'styles/card.styles.ts': `
+      export const Plain = { gap: 0 } satisfies StyleOf<Markup.Plain>
+      export const Hidden = { gap: 0 } satisfies StyleOf<Markup.Hidden>
+    `,
+  }).map((w) => w.message)
+  assert.ok(messages.some((m) => /^Plain: .*transparent/.test(m)))
+  assert.ok(messages.some((m) => /^Hidden: no markup found/.test(m)))
+})

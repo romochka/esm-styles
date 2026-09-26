@@ -338,3 +338,36 @@ test('носитель класса-имени ищется по всем вет
   assert.deepEqual(box.root.classes, ['wide'])
   assert.deepEqual(box.root.children.map((c) => c.tag).sort(), ['em', 'p'])
 })
+
+test('голый тернарный корень в return — полиморфный корень', () => {
+  const [thumb] = extract(`
+    export const Thumb = ({ href }: { href?: string }) => {
+      return href ? (
+        <a className="Thumb" href={href}><img /></a>
+      ) : (
+        <button className="Thumb"><img /><span>soon</span></button>
+      )
+    }
+  `)
+  assert.equal(thumb.styled, true)
+  assert.equal(thumb.rootTagKnown, false)
+  assert.deepEqual(thumb.root.children.map((c) => c.tag).sort(), ['img', 'span'])
+})
+
+test('тернарник и && без фигурных скобок, корень через const', () => {
+  const [a, b] = extract(`
+    export const A = ({ on }: { on?: boolean }) =>
+      on ? <p className="A">x</p> : <p className="A off">y</p>
+    export const B = ({ on }: { on?: boolean }) => {
+      const body = <section className="B"><h2 /></section>
+      return on && body
+    }
+  `)
+  assert.equal(a.styled, true)
+  assert.equal(a.rootTagKnown, true)
+  assert.equal(a.root.tag, 'p')
+  assert.deepEqual(a.root.classes, ['off'])
+  assert.equal(b.styled, true)
+  assert.equal(b.root.tag, 'section')
+  assert.equal(b.root.children[0].tag, 'h2')
+})
