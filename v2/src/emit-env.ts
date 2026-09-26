@@ -13,7 +13,7 @@ export type EmitOptions = {
   envFile: string
   typesImport: string
   /** '@шорткаты' из конфига — эмитятся явными ключами (опечатка краснеет) */
-  shortcuts?: Record<string, string>
+  shortcuts?: Record<string, unknown>
 }
 
 export type EmitResult = {

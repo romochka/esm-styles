@@ -374,6 +374,23 @@ the exceptions). A collection with `colorScheme: true` is a light-dark axis:
 colours are emitted once through `light-dark()`, the modes are one-liners with
 `color-scheme`, and "auto" is native behaviour rather than a mode.
 
+Such a collection also gives the shortcuts `'@light'` and `'@dark'` — they are
+not written in the config. A rule under `'@dark'` must hold both when the theme
+is chosen by hand and when it follows the system, so the shortcut unfolds into
+two branches of equal weight:
+
+```css
+:root.dark .X { … }
+@media (prefers-color-scheme: dark) {
+  :root:not(.light) .X { … }
+}
+```
+
+A dark mode is any mode whose chain of `inherits` leads to `dark` (twilight
+included). A hand-written `'@dark'` in `shortcuts` wins, but the linter warns
+that it hides the derived one: `'@dark': '.dark'` looks right and silently loses
+the system theme.
+
 ## Typing
 
 Every export is signed:
@@ -469,7 +486,8 @@ that — it is just visible at once.
 - `'@supports (…)'`, `'@container (…)'`, `'@media (…)'` and the config
   shortcuts (`'@mobile'`, `'@dark'`) go on any node and wrap its rules.
   A shortcut from the config can unfold into either an at-rule or an ancestor
-  selector (a theme as a class on `html`).
+  selector; `'@light'`/`'@dark'` come from the `colorScheme` collection and
+  unfold into both (see "`$` reference modules and collections").
 - A key with commas is a Cartesian product: `{ 'main, aside': { 'a, button': … } }`
   gives all the combinations; each part is resolved against the skeleton
   independently. It works inside components too: the types accept a comma key

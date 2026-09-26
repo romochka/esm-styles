@@ -6,9 +6,11 @@ import {
   compileComponent,
   compileGlobal,
   printRules,
+  type Media,
   type Rule,
 } from '../src/compile-css.ts'
 import type { SkeletonNode } from '../src/skeleton.ts'
+import { themeShortcuts } from '../src/shortcuts.ts'
 
 const node = (
   tag: string,
@@ -27,7 +29,7 @@ const node = (
 const compile = (
   style: Record<string, unknown>,
   root: SkeletonNode,
-  media: Record<string, string> = {}
+  media: Media = {}
 ): string => {
   const rules: Rule[] = []
   compileComponent('X', style, root, media, rules)
@@ -120,6 +122,32 @@ test('шорткаты: at-правило и селектор-предок', () 
   )
   assert.match(css, /@media \(max-width: 767px\) \{\n  article\.X \{\n    gap: 0;/)
   assert.match(css, /\.dim-mode article\.X \{\n  opacity: 0.8;/)
+})
+
+test('тема из коллекции: ручная ветка и системная, одного веса', () => {
+  const media = themeShortcuts({
+    colorScheme: true,
+    modes: { light: { selector: '.light' }, dark: { selector: '.dark' } },
+  })
+  const css = compile({ '@dark': { header: { opacity: 0.5 } } }, skeleton, media)
+  assert.match(css, /^:root\.dark article\.X > header \{\n  opacity: 0.5;/m)
+  assert.match(
+    css,
+    /@media \(prefers-color-scheme: dark\) \{\n  :root:not\(\.light\) article\.X > header \{\n    opacity: 0.5;/
+  )
+})
+
+test('шорткат-предок в глобальных стилях: дальше — потомок, не ребёнок', () => {
+  const rules: Rule[] = []
+  compileGlobal(
+    { '@dim': { color: 'gray', a: { color: 'red' }, 'h2.x': { gap: 0 } } },
+    { '@dim': '.dim' },
+    rules
+  )
+  const css = printRules(rules, false)
+  assert.match(css, /^\.dim \{\n  color: gray;/m)
+  assert.match(css, /^\.dim a \{/m)
+  assert.match(css, /^\.dim h2\.x \{/m)
 })
 
 test('соседи: + и ~; внутри мы стоим на элементе соседа', () => {

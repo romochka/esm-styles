@@ -37,7 +37,7 @@ export default {
 
   shortcuts: {
     '@mobile': '@media (max-width: 767px)',
-    '@dark': '@media (prefers-color-scheme: dark)',
+    // no '@dark'/'@light' here: the colorScheme collection derives them
   },
 
   collections: { … },
@@ -112,6 +112,20 @@ collections: {
 
 Modes inherit by cascade: a mode stores and emits only its diffs from its
 parent (the previous mode by default, or an explicit `inherits`).
+
+A `colorScheme` collection also derives the shortcuts `'@light'` and `'@dark'`.
+Don't write them in `shortcuts`: the derived ones cover both the theme chosen
+by hand and the system one —
+
+```css
+:root[data-theme="dark"] .X { … }          /* and twilight, which inherits dark */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .X { … }
+}
+```
+
+— while a hand-written `'@dark': '.dark'` (or `'@media (prefers-color-scheme:
+dark)'`) covers only one of the two. The linter warns when one hides the other.
 
 From this the compiler generates two things: `tokens.css` (the variables) and
 `$`-reference modules (`$theme.ts`, `$device.ts`) which are **ambient globals**

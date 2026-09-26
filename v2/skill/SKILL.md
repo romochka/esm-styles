@@ -65,7 +65,7 @@ color: { borderColor: 'orange' }  // the class .color
 | `Byline` — PascalCase | **boundary of a child component**, an element below | ` .Byline` |
 | `':hover'`, `'::before'` | pseudo on the current element | `:hover` |
 | `'[disabled]'` | attribute on the current element | `[disabled]` |
-| `'@media (…)'`, `'@dark'` | at-rule, or a shortcut from the config | wraps the block |
+| `'@media (…)'`, `'@mobile'`, `'@dark'` | at-rule, or a shortcut: from the config, or `@light`/`@dark` from the `colorScheme` collection (manual and system theme at once) | wraps the block |
 | `'.title'` | a class whose name is also a tag — the dot is what makes it a class | `.title` |
 | `'> div'` | explicit child | `> div` |
 | `' .tools'` | explicit descendant — a leading space, as in CSS | ` .tools` |

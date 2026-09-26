@@ -17,6 +17,7 @@ import {
   compileComponent,
   compileGlobal,
   printRules,
+  type Media,
   type Rule,
 } from './compile-css.ts'
 import { flattenSpecificity } from './flat-specificity.ts'
@@ -35,7 +36,7 @@ export type CssOptions = {
   stylesDir: string
   cssDir: string
   mainCssFile: string
-  media: Record<string, string>
+  media: Media
   floors: FloorConfig[]
   /** какие этажи входят в главный CSS; по умолчанию — без outputPath */
   importFloors?: string[]

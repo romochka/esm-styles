@@ -53,7 +53,7 @@ namespace Markup {
   /** '@shortcuts' from the config — they are completed, and a typo turns red.
    *  No shortcuts means Record<never, S>: an empty set of keys, yet the
    *  parameter is used (an index signature with never is illegal, TS1268). */
-  type Shortcuts<S> = { '@dark'?: S; '@mobile'?: S }
+  type Shortcuts<S> = { '@dark'?: S; '@light'?: S; '@mobile'?: S }
   /** The shared part of every node; a node declares its own keys itself,
    *  and a declared member overrides the one of the same name in the shared part. */
   type Node<S, Own extends string = never> =
