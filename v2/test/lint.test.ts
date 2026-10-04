@@ -234,3 +234,27 @@ test('пара без разметки не пропадает молча', () =
   assert.ok(messages.some((m) => /^Plain: .*transparent/.test(m)))
   assert.ok(messages.some((m) => /^Hidden: no markup found/.test(m)))
 })
+
+test('имя тега — тег: класс-тёзка на элементе ключ не перехватывает', () => {
+  const warnings = lint({
+    'panel.tsx': `
+      export const Panel = () => (
+        <div className="Panel header">
+          <header><h2 /></header>
+        </div>
+      )
+      export const Bare = () => <div className="Bare header"><p /></div>
+    `,
+    'styles/panel.styles.ts': `
+      export const Panel = { header: { color: 'red' } } satisfies StyleOf<Markup.Panel>
+      export const Bare = { header: { color: 'red' } } satisfies StyleOf<Markup.Bare>
+    `,
+  })
+  const messages = warnings.map((w) => w.message)
+  // ключ ушёл в ребёнка <header>, а не в класс на div
+  assert.ok(!messages.some((m) => /shares its name/.test(m)))
+  // у Bare ребёнка нет — подсказка про точку
+  assert.ok(
+    messages.some((m) => /^Bare: "header" is not in the markup.*'\.header'/.test(m))
+  )
+})

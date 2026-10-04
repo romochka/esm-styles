@@ -158,7 +158,8 @@ accident.
 ## Do not name a class after a tag
 
 `title`, `header`, `label`, `main`, `time`, `address` are tags. A bare key with
-such a name is read as an element, so a class called `title` has to be written
+such a name is read as an element — even when the current element carries a
+class of that name — so a class called `title` has to be written
 `'.title'` forever after — and every reader has to stop and work out which of
 the two you meant.
 

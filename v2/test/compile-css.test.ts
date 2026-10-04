@@ -150,6 +150,27 @@ test('шорткат-предок в глобальных стилях: даль
   assert.match(css, /^\.dim h2\.x \{/m)
 })
 
+test('имя тега — всегда тег, даже если на элементе есть класс-тёзка', () => {
+  const panel = node('div', {
+    classes: ['header', 'outline'],
+    children: [node('header')],
+  })
+  const css = compile(
+    {
+      header: { color: 'red' },
+      '.header': { color: 'blue' },
+      outline: { gap: 0 }, // тёзка свойства: значение-объект — значит, класс
+    },
+    panel
+  )
+  assert.match(css, /^div\.X > header \{\n  color: red;/m)
+  assert.match(css, /^div\.X\.header \{\n  color: blue;/m)
+  assert.match(css, /^div\.X\.outline \{\n  gap: 0;/m)
+  // без ребёнка <header> — всё равно тег, а не класс текущего элемента
+  const alone = compile({ header: { color: 'red' } }, node('div', { classes: ['header'] }))
+  assert.match(alone, /^div\.X > header \{/m)
+})
+
 test('соседи: + и ~; внутри мы стоим на элементе соседа', () => {
   const css = compile(
     {

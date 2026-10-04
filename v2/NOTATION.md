@@ -107,8 +107,9 @@ unknown key for the types and goes red; write `' div.x span'` and the meaning
 is the same while the types are happy.
 
 Careful with classes that are namesakes of tags: `title`, `header`, `label`
-are tags, and a bare key will be read as an element. A class needs the dot:
-`'.title'` (on the current element) or `' .title'` (a descendant).
+are tags, and a bare key will be read as an element — even when the current
+element carries a class of that name. A class needs the dot: `'.title'` (on the
+current element) or `' .title'` (a descendant).
 
 Better still, do not name classes after tags at all. The dot saves the parse
 but not the reader: `'.title'` next to `title` makes everyone decide, every

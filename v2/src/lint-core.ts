@@ -452,17 +452,20 @@ export const lintProject = (
         walkStyle(value, node, nodePath, component, file, loose)
         continue
       }
-      // класс текущего узла (в т.ч. на элементе зоны контента)
-      if (node.classes.includes(key)) {
+      // класс текущего узла (в т.ч. на элементе зоны контента). Имя тега —
+      // всегда тег, как и у компилятора: класс-тёзку тега пишут с точкой.
+      // Тёзке свойства голый ключ прощаем (значение-объект свойством быть
+      // не может), но канон — тоже с точкой
+      if (!htmlTags.has(key) && node.classes.includes(key)) {
         mark(prop.name, 'class')
         cov.classes.add(`${nodePath.join(' > ')}::${key}`)
-        if (cssPropertyNames.has(key) || htmlTags.has(key)) {
+        if (cssPropertyNames.has(key)) {
           warn(
             file,
             prop.name,
             `${component}: "${key}" is a class that shares its name with ` +
-              `${htmlTags.has(key) ? 'a tag' : 'a CSS property'}; ` +
-              `the canonical form is "'.${key}'", otherwise it reads ambiguously`
+              `a CSS property; the canonical form is "'.${key}'", otherwise ` +
+              `it reads ambiguously`
           )
         }
         walkStyle(value, node, nodePath, component, file, loose)
@@ -484,7 +487,7 @@ export const lintProject = (
           .map((p) => p.trim())
           .filter(Boolean)
         for (const part of parts) {
-          if (node.classes.includes(part)) {
+          if (!htmlTags.has(part) && node.classes.includes(part)) {
             cov.classes.add(`${nodePath.join(' > ')}::${part}`)
             walkStyle(value, node, nodePath, component, file, loose)
             continue
@@ -600,7 +603,11 @@ export const lintProject = (
             prop.name,
             `${component}: "${key}" is not in the markup of ` +
               `${nodePath.join(' > ')} — the rule will compile as a direct ` +
-              `child and will most likely match nothing`
+              `child and will most likely match nothing` +
+              (node.classes.includes(key)
+                ? `; the element carries the class "${key}" — a class named ` +
+                  `like a tag is written "'.${key}'"`
+                : '')
           )
         } else if (node.openClasses) {
           // класс, которого мы не видим: элемент тот же, поэтому идём внутрь
