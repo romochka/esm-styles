@@ -273,3 +273,39 @@ test('include: префикс без масок, точность с маска�
   // пустой include — весь stylesPath (один этаж на проект)
   assert.equal(matchesInclude('any/where.styles.ts', ''), true)
 })
+
+// --- ключ-список: запятая внутри скобок — часть селектора -------------------
+
+test('запятая внутри :where/:not не рвёт ключ, псевдокласс — к целому', () => {
+  const rules: Rule[] = []
+  compileGlobal(
+    {
+      ':where(a:not(.button-like, .button-like a), button.text-like)': {
+        '@hover': { ':where(:hover)': { color: 'red' } },
+      },
+      ':is(h1, h2) + p': { marginBlockStart: 0 },
+    },
+    { '@hover': '@media (hover: hover)' },
+    rules
+  )
+  const css = printRules(rules, false)
+  assert.ok(
+    css.includes(
+      ':where(a:not(.button-like, .button-like a), button.text-like):where(:hover) {'
+    ),
+    css
+  )
+  assert.ok(css.includes(':is(h1, h2) + p {'), css)
+  assert.equal(css.match(/\{/g)!.length, 3, css) // @media + два правила
+})
+
+test('запятая верхнего уровня по-прежнему делит ключ на части', () => {
+  const rules: Rule[] = []
+  compileGlobal(
+    { ':where(a), :where(b)': { ':hover': { color: 'red' } } },
+    {},
+    rules
+  )
+  const css = printRules(rules, false)
+  assert.ok(css.includes(':where(a):hover, :where(b):hover {'), css)
+})

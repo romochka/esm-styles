@@ -20,6 +20,7 @@ import { diskHost, type SourceHost } from './host.ts'
 import { prune, type ParseCache } from './parse-cache.ts'
 import type { Project, ProjectComponent } from './pipeline.ts'
 import type { SkeletonNode } from './skeleton.ts'
+import { splitList } from './nest-css.ts'
 import {
   cssPropertyNames,
   cssPropertiesKnown,
@@ -481,11 +482,9 @@ export const lintProject = (
       }
       // картезиана запятых: типы пропускают любой комма-ключ по образцу,
       // состав частей — наша забота
-      if (key.includes(',')) {
-        const parts = key
-          .split(',')
-          .map((p) => p.trim())
-          .filter(Boolean)
+      // запятые внутри скобок (':is(h1, h2)') — часть селектора, не список
+      const parts = splitList(key)
+      if (parts.length > 1) {
         for (const part of parts) {
           if (!htmlTags.has(part) && node.classes.includes(part)) {
             cov.classes.add(`${nodePath.join(' > ')}::${part}`)

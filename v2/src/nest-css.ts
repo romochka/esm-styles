@@ -19,6 +19,35 @@ const isCombinator = (c: string): c is '>' | '+' | '~' =>
   c === '>' || c === '+' || c === '~'
 
 /**
+ * Список через запятую — только запятые верхнего уровня. Внутри скобок
+ * (`:where(a, b)`, `:not(.x, .y)`) и кавычек запятая — часть селектора:
+ * делить по ней вслепую значит порвать селектор на обрывки, к каждому
+ * из которых потом приклеится вложенный псевдокласс.
+ */
+export const splitList = (list: string): string[] => {
+  const parts: string[] = []
+  let depth = 0
+  let quote = ''
+  let start = 0
+  for (let i = 0; i < list.length; i++) {
+    const c = list[i]
+    if (quote) {
+      if (c === quote && list[i - 1] !== '\\') quote = ''
+      continue
+    }
+    if (c === '"' || c === "'") quote = c
+    else if (c === '(' || c === '[') depth++
+    else if (c === ')' || c === ']') depth--
+    else if (c === ',' && depth === 0) {
+      parts.push(list.slice(start, i))
+      start = i + 1
+    }
+  }
+  parts.push(list.slice(start))
+  return parts.map((p) => p.trim()).filter(Boolean)
+}
+
+/**
  * Разбор селектора на шаги. Комбинаторы внутри скобок (`:not(a > b)`,
  * `[title="a>b"]`) не считаются: там своя грамматика, и лезть в неё незачем.
  */
