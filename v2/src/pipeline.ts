@@ -4,7 +4,7 @@
 
 import path from 'node:path'
 import ts from 'typescript'
-import { extractFile, mergeNode } from './skeleton.ts'
+import { extractContexts, extractFile, mergeNode } from './skeleton.ts'
 import { prune, type ParseCache } from './parse-cache.ts'
 import { diskHost, type SourceHost } from './host.ts'
 import type {
@@ -71,6 +71,7 @@ export const loadProject = (
 
   const components: ProjectComponent[] = []
   const importsBySource = new Map<string, Map<string, string>>()
+  const contextsBySource = new Map<string, string[]>()
   const touched = new Set<string>()
   for (const rel of tsxFiles) {
     const abs = path.join(appRoot, rel)
@@ -85,6 +86,7 @@ export const loadProject = (
     const own = cache ? structuredClone(entry.components) : entry.components
     for (const skeleton of own) components.push({ ...skeleton, source: rel })
     importsBySource.set(rel, cache ? new Map(entry.imports) : entry.imports)
+    contextsBySource.set(rel, entry.contexts)
   }
   if (cache) prune(cache.markup, touched)
   const fileSet = new Set(tsxFiles)
@@ -130,20 +132,23 @@ export const loadProject = (
     }
   }
 
+  /** Путь импорта (относительного или алиасного) от корня приложения,
+   *  ещё без расширения. Пакетный импорт — undefined. */
+  const importBase = (fromSource: string, spec: string): string | undefined => {
+    if (spec.startsWith('.'))
+      return path.normalize(path.join(path.dirname(fromSource), spec))
+    const alias = aliases.find((a) => spec.startsWith(a.prefix))
+    if (!alias) return undefined
+    return path.normalize(path.join(alias.target, spec.slice(alias.prefix.length)))
+  }
+
   /** Файл проекта, на который указывает импорт (относительный или алиасный). */
   const resolveImportSource = (
     fromSource: string,
     spec: string
   ): string | undefined => {
-    let raw: string | undefined
-    if (spec.startsWith('.')) {
-      raw = path.join(path.dirname(fromSource), spec)
-    } else {
-      const alias = aliases.find((a) => spec.startsWith(a.prefix))
-      if (alias) raw = path.join(alias.target, spec.slice(alias.prefix.length))
-    }
-    if (!raw) return undefined
-    const base = path.normalize(raw)
+    const base = importBase(fromSource, spec)
+    if (!base) return undefined
     const variants = [
       base,
       `${base}.tsx`,
@@ -151,6 +156,47 @@ export const loadProject = (
       base.replace(/\.(js|jsx|ts)$/, '.tsx'),
     ]
     return variants.find((v) => fileSet.has(v))
+  }
+
+  /**
+   * Контексты .ts-файлов читаются по требованию: только тех, на которые
+   * ссылается разметка. Обходить ради них все .ts проекта незачем.
+   */
+  const tsContexts = new Map<string, string[]>()
+  const touchedTs = new Set<string>()
+  const contextsOfTs = (fromSource: string, spec: string): string[] => {
+    const base = importBase(fromSource, spec)
+    if (!base) return []
+    const variants = [
+      base,
+      `${base}.ts`,
+      path.join(base, 'index.ts'),
+      base.replace(/\.js$/, '.ts'),
+    ].filter((v) => v.endsWith('.ts'))
+    for (const rel of variants) {
+      if (tsContexts.has(rel)) return tsContexts.get(rel)!
+      const abs = path.join(appRoot, rel)
+      const text = host.readFile(abs)
+      if (text === undefined) continue
+      touchedTs.add(abs)
+      const hit = cache?.contexts.get(abs)
+      const names = hit && hit.text === text ? hit.names : extractContexts(abs, text)
+      if (cache && hit?.names !== names) cache.contexts.set(abs, { text, names })
+      tsContexts.set(rel, names)
+      return names
+    }
+    return []
+  }
+
+  /** `<X>` — провайдер контекста: X объявлен через createContext в этом
+   *  файле или в том, откуда импортирован. */
+  const isContext = (name: string, fromSource: string): boolean => {
+    if (contextsBySource.get(fromSource)?.includes(name)) return true
+    const spec = importsBySource.get(fromSource)?.get(name)
+    if (!spec) return false
+    const target = resolveImportSource(fromSource, spec)
+    if (target) return contextsBySource.get(target)?.includes(name) ?? false
+    return contextsOfTs(fromSource, spec).includes(name)
   }
 
   const resolveUsageTarget = (
@@ -207,7 +253,21 @@ export const loadProject = (
 
   const inlineTransparent = (node: SkeletonNode, fromSource: string): void => {
     const boundaries: ComponentUsage[] = []
-    for (const usage of node.components) {
+    // очередь, а не обход: провайдер контекста отдаёт своих детей-компонентов
+    // в ту же точку, и их тоже надо разрешить
+    const queue = [...node.components]
+    for (let usage = queue.shift(); usage; usage = queue.shift()) {
+      // провайдер контекста DOM не рисует: его дети — дети этого узла
+      if (isContext(usage.name, fromSource)) {
+        if (usage.slot) {
+          node.free = node.free || usage.slot.free
+          node.slot = node.slot || usage.slot.slot
+          for (const child of usage.slot.children)
+            attachChild(node, cloneNode(child))
+          queue.push(...usage.slot.components)
+        }
+        continue
+      }
       // карта renders: библиотечный компонент с известным DOM-корнем —
       // прозрачный-с-тегом; className и children считаются доставленными
       if (renders[usage.name]) {
@@ -372,6 +432,7 @@ export const loadProject = (
       return { ...c, root, rootTagKnown: tagKnownOf.get(c)! }
     })
   const transparent = components.filter((c) => !c.styled)
+  if (cache) prune(cache.contexts, touchedTs)
 
   return { components, styled, transparent }
 }

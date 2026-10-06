@@ -121,7 +121,10 @@ Five rules behind that:
    everywhere, including inside global styles.
 4. **PascalCase is someone else's component.** You may position it
    (`margin`, `gridArea`, `order`) but never style inside it — that belongs to
-   its own pair. Reaching inside is an error, not a warning.
+   its own pair. Reaching inside is an error, not a warning. A context
+   provider is the exception that is not one: `<Ctx value>` or
+   `<Ctx.Provider>` renders no DOM, so what it wraps counts as children of
+   its parent — `main: { Issue: … }` with `<main><Ctx value><Issue/></Ctx></main>`.
 5. **The combinator is yours to write.** Want a descendant? `' .x'` with a
    leading space. Want to skip a level explicitly? `'> div'`.
 

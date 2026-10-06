@@ -230,3 +230,116 @@ test('две ветки-компонента из renders — корень со�
   assert.equal(item.root.tag, 'a')
   assert.deepEqual(item.root.children.map((c) => c.tag).sort(), ['b', 'i'])
 })
+
+// Провайдер контекста DOM не рисует — только передаёт children. Узлом
+// скелета он быть не должен: иначе разрывает дерево между родителем
+// и детьми, и `main > .X` превращается в потомка.
+
+test('провайдер контекста (React 19, из .ts) прозрачен: дети — дети родителя', () => {
+  const root = makeApp({
+    'lib/open-story.ts': `
+      import { createContext } from 'react'
+      export const OpenStoryContext = createContext<(() => void) | null>(null)
+    `,
+    'issue.tsx': `export const Issue = () => <section className="Issue" />`,
+    'digest.tsx': `export const Digest = () => <section className="Digest" />`,
+    'home.tsx': `
+      import { OpenStoryContext } from './lib/open-story'
+      import { Issue } from './issue'
+      import { Digest } from './digest'
+      export const Home = ({ open, digest }: any) => (
+        <div className="Home">
+          <main>
+            <OpenStoryContext value={open}>
+              {digest ? <Digest /> : <Issue />}
+            </OpenStoryContext>
+            <footer />
+          </main>
+        </div>
+      )
+    `,
+  })
+  const project = loadProject(root)
+  const home = project.styled.find((c) => c.name === 'Home')!
+  const main = home.root.children[0]
+  assert.equal(main.tag, 'main')
+  assert.deepEqual(
+    main.components.map((u) => u.name).sort(),
+    ['Digest', 'Issue']
+  )
+  assert.deepEqual(main.children.map((c) => c.tag), ['footer'])
+  fs.rmSync(root, { recursive: true, force: true })
+})
+
+test('провайдер, объявленный в том же файле, тоже прозрачен; тег под ним — ребёнок', () => {
+  const root = makeApp({
+    'page.tsx': `
+      import React from 'react'
+      const Ctx = React.createContext(0)
+      export const Page = () => (
+        <div className="Page">
+          <Ctx value={1}>
+            <section><h1 /></section>
+          </Ctx>
+        </div>
+      )
+    `,
+  })
+  const page = loadProject(root).styled.find((c) => c.name === 'Page')!
+  assert.deepEqual(page.root.components, [])
+  assert.equal(page.root.children[0].tag, 'section')
+  assert.equal(page.root.children[0].children[0].tag, 'h1')
+  fs.rmSync(root, { recursive: true, force: true })
+})
+
+test('обёртка-провайдер с {children} пропускает разметку насквозь', () => {
+  const root = makeApp({
+    'store.tsx': `
+      import { createContext } from 'react'
+      export const StoreContext = createContext(null)
+      export const StoreProvider = ({ children }: any) => (
+        <StoreContext value={null}>{children}</StoreContext>
+      )
+    `,
+    'sources.tsx': `
+      import { createContext } from 'react'
+      export const SourcesContext = createContext(new Map())
+      export const SourcesProvider = ({ children }: any) => (
+        <SourcesContext.Provider value={new Map()}>{children}</SourcesContext.Provider>
+      )
+    `,
+    'list.tsx': `
+      import { StoreProvider } from './store'
+      import { SourcesProvider } from './sources'
+      export const List = () => (
+        <section className="List">
+          <StoreProvider><ul /></StoreProvider>
+          <SourcesProvider><ol /></SourcesProvider>
+        </section>
+      )
+    `,
+  })
+  const list = loadProject(root).styled.find((c) => c.name === 'List')!
+  assert.deepEqual(list.root.components, [])
+  assert.deepEqual(list.root.children.map((c) => c.tag).sort(), ['ol', 'ul'])
+  fs.rmSync(root, { recursive: true, force: true })
+})
+
+test('чужой компонент, не контекст, остаётся границей', () => {
+  const root = makeApp({
+    'lib/helpers.ts': `export const notContext = 1`,
+    'card.tsx': `
+      import { Tooltip } from 'some-lib'
+      import { notContext } from './lib/helpers'
+      export const Card = () => (
+        <div className="Card">
+          <Tooltip><span /></Tooltip>
+        </div>
+      )
+    `,
+  })
+  const card = loadProject(root).styled.find((c) => c.name === 'Card')!
+  assert.deepEqual(card.root.components.map((u) => u.name), ['Tooltip'])
+  assert.deepEqual(card.root.children, [])
+  fs.rmSync(root, { recursive: true, force: true })
+})

@@ -355,7 +355,14 @@ const attachElement = (
     if (ts.isJsxElement(el) && el.children.length) {
       const content = emptyNode('#slot')
       for (const child of el.children) visitJsxChild(child, content)
-      if (content.children.length || content.components.length || content.free)
+      // одинокий {children} тоже содержимое: провайдер контекста или
+      // обёртка с одним {children} передают разметку места использования дальше
+      if (
+        content.children.length ||
+        content.components.length ||
+        content.free ||
+        content.slot
+      )
         slot = content
     }
     // className места использования — для карты renders
@@ -731,10 +738,50 @@ export const extractComponents = (
 export const extractFile = (
   filePath: string,
   sourceText: string
-): { components: ComponentSkeleton[]; imports: Map<string, string> } => {
+): {
+  components: ComponentSkeleton[]
+  imports: Map<string, string>
+  contexts: string[]
+} => {
   const sourceFile = parseTsx(filePath, sourceText)
-  return { components: componentsOf(sourceFile), imports: importsOf(sourceFile) }
+  return {
+    components: componentsOf(sourceFile),
+    imports: importsOf(sourceFile),
+    contexts: contextsOf(sourceFile),
+  }
 }
+
+/**
+ * Контексты, объявленные в файле: `const X = createContext(…)`
+ * (и `React.createContext`, и с типом-аргументом). `<X value>` из React 19 —
+ * провайдер: DOM он не рисует, только передаёт children, и узлом скелета
+ * быть не должен. Узнать его по одному JSX нельзя — `<X>` выглядит как
+ * любой компонент, — поэтому смотрим, чем X объявлен.
+ */
+const contextsOf = (sourceFile: ts.SourceFile): string[] => {
+  const names: string[] = []
+  sourceFile.forEachChild((node) => {
+    if (!ts.isVariableStatement(node)) return
+    for (const decl of node.declarationList.declarations) {
+      if (!ts.isIdentifier(decl.name) || !decl.initializer) continue
+      if (!ts.isCallExpression(decl.initializer)) continue
+      const callee = decl.initializer.expression
+      const fn = ts.isPropertyAccessExpression(callee) ? callee.name : callee
+      if (ts.isIdentifier(fn) && fn.text === 'createContext')
+        names.push(decl.name.text)
+    }
+  })
+  return names
+}
+
+/** Контексты .ts-файла. Разбираем, только если в тексте вообще есть
+ *  createContext: в .ts проекта их единицы, а файлов много. */
+export const extractContexts = (filePath: string, sourceText: string): string[] =>
+  sourceText.includes('createContext')
+    ? contextsOf(
+        ts.createSourceFile(filePath, sourceText, ts.ScriptTarget.Latest, false, ts.ScriptKind.TS)
+      )
+    : []
 
 const componentsOf = (sourceFile: ts.SourceFile): ComponentSkeleton[] => {
   const candidates: { name: string; fn: FunctionLike }[] = []

@@ -17,14 +17,22 @@ export type ParseCache = {
   /** .tsx: скелеты и импорты — простые данные, деревьев разбора не держим */
   markup: Map<
     string,
-    { text: string; components: ComponentSkeleton[]; imports: Map<string, string> }
+    {
+      text: string
+      components: ComponentSkeleton[]
+      imports: Map<string, string>
+      contexts: string[]
+    }
   >
+  /** .ts, на которые ссылается разметка: только объявленные в них контексты */
+  contexts: Map<string, { text: string; names: string[] }>
   /** .styles.ts и их фрагменты: линтер ходит по самому дереву, его и храним */
   styles: Map<string, { text: string; sf: ts.SourceFile }>
 }
 
 export const createParseCache = (): ParseCache => ({
   markup: new Map(),
+  contexts: new Map(),
   styles: new Map(),
 })
 

@@ -275,6 +275,14 @@ JSX children passed to a transparent wrapper
 node when pasted — CSS would not have told them apart anyway; to style them
 separately, give them classes.
 
+**Context providers.** A provider renders no DOM: it only passes its
+`children` on. So it is not a node of the skeleton: what it wraps counts as
+the children of the provider's parent, wherever it stands. The compiler
+recognizes the form `<Ctx.Provider>` by the dot, and the React 19 form
+`<Ctx value>` by the declaration — `Ctx` is created with `createContext` in
+the same file or in the project file it is imported from (a `.ts` file
+counts too). A context from a package is not recognized and stays a boundary.
+
 ## States and variants
 
 Ordinary classes: a camelCase key on the element you need (`compact`,
