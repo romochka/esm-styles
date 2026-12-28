@@ -107,8 +107,9 @@ unknown key for the types and goes red; write `' div.x span'` and the meaning
 is the same while the types are happy.
 
 Careful with classes that are namesakes of tags: `title`, `header`, `label`
-are tags, and a bare key will be read as an element. A class needs the dot:
-`'.title'` (on the current element) or `' .title'` (a descendant).
+are tags, and a bare key will be read as an element — even when the current
+element carries a class of that name. A class needs the dot: `'.title'` (on the
+current element) or `' .title'` (a descendant).
 
 Better still, do not name classes after tags at all. The dot saves the parse
 but not the reader: `'.title'` next to `title` makes everyone decide, every
@@ -274,6 +275,14 @@ JSX children passed to a transparent wrapper
 node when pasted — CSS would not have told them apart anyway; to style them
 separately, give them classes.
 
+**Context providers.** A provider renders no DOM: it only passes its
+`children` on. So it is not a node of the skeleton: what it wraps counts as
+the children of the provider's parent, wherever it stands. The compiler
+recognizes the form `<Ctx.Provider>` by the dot, and the React 19 form
+`<Ctx value>` by the declaration — `Ctx` is created with `createContext` in
+the same file or in the project file it is imported from (a `.ts` file
+counts too). A context from a package is not recognized and stays a boundary.
+
 ## States and variants
 
 Ordinary classes: a camelCase key on the element you need (`compact`,
@@ -374,6 +383,23 @@ the exceptions). A collection with `colorScheme: true` is a light-dark axis:
 colours are emitted once through `light-dark()`, the modes are one-liners with
 `color-scheme`, and "auto" is native behaviour rather than a mode.
 
+Such a collection also gives the shortcuts `'@light'` and `'@dark'` — they are
+not written in the config. A rule under `'@dark'` must hold both when the theme
+is chosen by hand and when it follows the system, so the shortcut unfolds into
+two branches of equal weight:
+
+```css
+:root.dark .X { … }
+@media (prefers-color-scheme: dark) {
+  :root:not(.light) .X { … }
+}
+```
+
+A dark mode is any mode whose chain of `inherits` leads to `dark` (twilight
+included). A hand-written `'@dark'` in `shortcuts` wins, but the linter warns
+that it hides the derived one: `'@dark': '.dark'` looks right and silently loses
+the system theme.
+
 ## Typing
 
 Every export is signed:
@@ -469,7 +495,8 @@ that — it is just visible at once.
 - `'@supports (…)'`, `'@container (…)'`, `'@media (…)'` and the config
   shortcuts (`'@mobile'`, `'@dark'`) go on any node and wrap its rules.
   A shortcut from the config can unfold into either an at-rule or an ancestor
-  selector (a theme as a class on `html`).
+  selector; `'@light'`/`'@dark'` come from the `colorScheme` collection and
+  unfold into both (see "`$` reference modules and collections").
 - A key with commas is a Cartesian product: `{ 'main, aside': { 'a, button': … } }`
   gives all the combinations; each part is resolved against the skeleton
   independently. It works inside components too: the types accept a comma key

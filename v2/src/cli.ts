@@ -22,6 +22,7 @@ import { loadProject } from './pipeline.ts'
 import { emitEnv } from './emit-env.ts'
 import { lintProject, formatWarnings } from './lint-core.ts'
 import { buildOnce } from './run.ts'
+import { checkShortcuts } from './shortcuts.ts'
 import { migrateSource } from './migrate.ts'
 import { watchProject } from './watch.ts'
 
@@ -70,6 +71,7 @@ const lint = async (): Promise<void> => {
   const project = loadProject(config.appRoot, config.renders)
   const warnings = [
     ...checkCollections(collections),
+    ...checkShortcuts(config),
     ...lintProject(project, {
       appRoot: config.appRoot,
       stylesDir: config.stylesDir,

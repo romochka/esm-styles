@@ -23,6 +23,7 @@
     "plugin:v2": "node v2/src/build-plugin.ts",
     "dist:v2": "npm run build --prefix v2",
     "pack:v2": "npm pack ./v2 --pack-destination .",
+    "publish:v2": "npm publish ./v2 --tag next",
     "build:v2": "node v2/src/cli.ts build v2/dream/esm-styles.config.ts",
     "gen:v2": "node v2/src/cli.ts gen v2/dream/esm-styles.config.ts",
     "lint:v2": "node v2/src/cli.ts lint v2/dream/esm-styles.config.ts",

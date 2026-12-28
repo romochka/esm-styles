@@ -11,6 +11,7 @@ import type {
   FloorConfig,
   TimestampConfig,
 } from './types.ts'
+import { resolveShortcuts, type Shortcuts } from './shortcuts.ts'
 
 export const v2Root = path.resolve(import.meta.dirname, '..')
 
@@ -36,7 +37,10 @@ export type ResolvedConfig = {
   nestSelectors?: boolean
   flatSpecificity?: boolean
   timestamp?: TimestampConfig
-  shortcuts: Record<string, string>
+  /** написанные в конфиге плюс выведенные из коллекций ('@dark'/'@light') */
+  shortcuts: Shortcuts
+  /** написанные руками, заслонившие выведенные из коллекции */
+  shadowedShortcuts: { key: string; collection: string }[]
   collections: { [name: string]: Collection }
   renders: Record<string, string>
 }
@@ -56,6 +60,8 @@ export const loadConfig = async (
   const raw = (await freshImport(configFile)).default as EsmStylesConfig
   const base = path.resolve(path.dirname(configFile), raw.basePath ?? '.')
   const stylesDir = path.resolve(base, raw.stylesPath ?? './styles')
+  const collections = raw.collections ?? {}
+  const { shortcuts, shadowed } = resolveShortcuts(raw.shortcuts ?? {}, collections)
   return {
     configFile,
     appRoot: base,
@@ -70,8 +76,9 @@ export const loadConfig = async (
     nestSelectors: raw.nestSelectors,
     flatSpecificity: raw.flatSpecificity,
     timestamp: raw.timestamp,
-    shortcuts: raw.shortcuts ?? {},
-    collections: raw.collections ?? {},
+    shortcuts,
+    shadowedShortcuts: shadowed,
+    collections,
     renders: raw.renders ?? {},
   }
 }

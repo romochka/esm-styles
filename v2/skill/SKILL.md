@@ -65,7 +65,7 @@ color: { borderColor: 'orange' }  // the class .color
 | `Byline` — PascalCase | **boundary of a child component**, an element below | ` .Byline` |
 | `':hover'`, `'::before'` | pseudo on the current element | `:hover` |
 | `'[disabled]'` | attribute on the current element | `[disabled]` |
-| `'@media (…)'`, `'@dark'` | at-rule, or a shortcut from the config | wraps the block |
+| `'@media (…)'`, `'@mobile'`, `'@dark'` | at-rule, or a shortcut: from the config, or `@light`/`@dark` from the `colorScheme` collection (manual and system theme at once) | wraps the block |
 | `'.title'` | a class whose name is also a tag — the dot is what makes it a class | `.title` |
 | `'> div'` | explicit child | `> div` |
 | `' .tools'` | explicit descendant — a leading space, as in CSS | ` .tools` |
@@ -121,7 +121,10 @@ Five rules behind that:
    everywhere, including inside global styles.
 4. **PascalCase is someone else's component.** You may position it
    (`margin`, `gridArea`, `order`) but never style inside it — that belongs to
-   its own pair. Reaching inside is an error, not a warning.
+   its own pair. Reaching inside is an error, not a warning. A context
+   provider is the exception that is not one: `<Ctx value>` or
+   `<Ctx.Provider>` renders no DOM, so what it wraps counts as children of
+   its parent — `main: { Issue: … }` with `<main><Ctx value><Issue/></Ctx></main>`.
 5. **The combinator is yours to write.** Want a descendant? `' .x'` with a
    leading space. Want to skip a level explicitly? `'> div'`.
 
@@ -158,7 +161,8 @@ accident.
 ## Do not name a class after a tag
 
 `title`, `header`, `label`, `main`, `time`, `address` are tags. A bare key with
-such a name is read as an element, so a class called `title` has to be written
+such a name is read as an element — even when the current element carries a
+class of that name — so a class called `title` has to be written
 `'.title'` forever after — and every reader has to stop and work out which of
 the two you meant.
 

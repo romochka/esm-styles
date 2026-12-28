@@ -36,7 +36,9 @@ const TOKEN_TYPES = [
 ]
 
 /** Проект-фикстура: разметка, стили с заведомым жёлтым и tsconfig с плагином. */
-const makeFixture = (): string => {
+/** split — как в боевом проекте: разметка и стили в разных tsconfig,
+ *  и плагин прописан в обоих. */
+const makeFixture = ({ split = false }: { split?: boolean } = {}): string => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'esm-styles-plugin-'))
   const write = (rel: string, text: string) => {
     const abs = path.join(dir, rel)
@@ -65,8 +67,27 @@ const makeFixture = (): string => {
         plugins: [{ name: 'esm-styles/plugin', stylesPath: './styles' }],
       },
       include: ['**/*'],
+      ...(split ? { exclude: ['styles', 'node_modules'] } : {}),
     })
   )
+  if (split) {
+    write(
+      'styles/tsconfig.json',
+      JSON.stringify({
+        compilerOptions: {
+          target: 'ES2020',
+          module: 'ESNext',
+          moduleResolution: 'Bundler',
+          strict: true,
+          noEmit: true,
+          plugins: [
+            { name: 'esm-styles/plugin', basePath: '..', stylesPath: './styles' },
+          ],
+        },
+        include: ['**/*'],
+      })
+    )
+  }
 
   write(
     'card.tsx',
@@ -266,6 +287,44 @@ test('плагин красит ключи по смыслу, а не одина
     assert.equal(tokens.get('display'), 'property')
     assert.equal(tokens.get('header'), 'type')
     assert.equal(tokens.get('h1'), 'type')
+  } finally {
+    session.close()
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('правка разметки в соседнем проекте сразу меняет жёлтое стиля', async () => {
+  // Разметка — в проекте приложения, стиль — в своём, как в боевом проекте.
+  // Правка .tsx версию проекта стилей не двигает; раньше картину спасал
+  // только срок годности в 1.5 с, теперь — переигрывание чтений.
+  const dir = makeFixture({ split: true })
+  const session = openSession(dir)
+  const style = 'styles/card.styles.ts'
+  const markup = 'card.tsx'
+  try {
+    session.send('open', { file: path.join(dir, markup) })
+    session.send('open', { file: path.join(dir, style) })
+
+    const before = await session.ourDiagnostics(style)
+    assert.ok(
+      before.some((d) => d.text.includes('"aside" is not in the markup')),
+      `ожидали жёлтое про aside, получили: ${JSON.stringify(before)}`
+    )
+
+    // в разметку добавили aside — только в буфере, диск не тронут
+    session.send('change', {
+      file: path.join(dir, markup),
+      line: 3,
+      offset: 1,
+      endLine: 3,
+      endOffset: 1,
+      insertString: '    <aside />\n',
+    })
+    const after = await session.ourDiagnostics(style)
+    assert.ok(
+      !after.some((d) => d.text.includes('aside')),
+      `жёлтое про aside должно уйти сразу, получили: ${JSON.stringify(after)}`
+    )
   } finally {
     session.close()
     fs.rmSync(dir, { recursive: true, force: true })

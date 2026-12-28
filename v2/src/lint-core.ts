@@ -17,8 +17,10 @@
 import path from 'node:path'
 import ts from 'typescript'
 import { diskHost, type SourceHost } from './host.ts'
+import { prune, type ParseCache } from './parse-cache.ts'
 import type { Project, ProjectComponent } from './pipeline.ts'
 import type { SkeletonNode } from './skeleton.ts'
+import { splitList } from './nest-css.ts'
 import {
   cssPropertyNames,
   cssPropertiesKnown,
@@ -67,6 +69,8 @@ export type LintOptions = {
   /** позвать на каждый разобранный ключ: обход и так знает, чем ключ
    *  оказался, а второй такой обход неминуемо разъехался бы с этим */
   onKey?: (token: KeyToken) => void
+  /** разобранное прошлыми сборками: стиль с тем же текстом не разбирается */
+  parseCache?: ParseCache
 }
 
 type Match = {
@@ -200,12 +204,19 @@ export const lintProject = (
   const loadSource = (abs: string): ts.SourceFile | null => {
     if (!sourceCache.has(abs)) {
       const text = host.readFile(abs)
-      sourceCache.set(
-        abs,
-        text === undefined
-          ? null
+      let sf: ts.SourceFile | null = null
+      if (text !== undefined) {
+        // дерево стиля линтер только читает, поэтому его можно отдавать
+        // из кэша как есть, без копии
+        const hit = opts.parseCache?.styles.get(abs)
+        sf = hit && hit.text === text
+          ? hit.sf
           : ts.createSourceFile(abs, text, ts.ScriptTarget.Latest, true)
-      )
+        if (opts.parseCache && sf !== hit?.sf) {
+          opts.parseCache.styles.set(abs, { text, sf })
+        }
+      }
+      sourceCache.set(abs, sf)
     }
     return sourceCache.get(abs)!
   }
@@ -442,17 +453,20 @@ export const lintProject = (
         walkStyle(value, node, nodePath, component, file, loose)
         continue
       }
-      // класс текущего узла (в т.ч. на элементе зоны контента)
-      if (node.classes.includes(key)) {
+      // класс текущего узла (в т.ч. на элементе зоны контента). Имя тега —
+      // всегда тег, как и у компилятора: класс-тёзку тега пишут с точкой.
+      // Тёзке свойства голый ключ прощаем (значение-объект свойством быть
+      // не может), но канон — тоже с точкой
+      if (!htmlTags.has(key) && node.classes.includes(key)) {
         mark(prop.name, 'class')
         cov.classes.add(`${nodePath.join(' > ')}::${key}`)
-        if (cssPropertyNames.has(key) || htmlTags.has(key)) {
+        if (cssPropertyNames.has(key)) {
           warn(
             file,
             prop.name,
             `${component}: "${key}" is a class that shares its name with ` +
-              `${htmlTags.has(key) ? 'a tag' : 'a CSS property'}; ` +
-              `the canonical form is "'.${key}'", otherwise it reads ambiguously`
+              `a CSS property; the canonical form is "'.${key}'", otherwise ` +
+              `it reads ambiguously`
           )
         }
         walkStyle(value, node, nodePath, component, file, loose)
@@ -468,13 +482,11 @@ export const lintProject = (
       }
       // картезиана запятых: типы пропускают любой комма-ключ по образцу,
       // состав частей — наша забота
-      if (key.includes(',')) {
-        const parts = key
-          .split(',')
-          .map((p) => p.trim())
-          .filter(Boolean)
+      // запятые внутри скобок (':is(h1, h2)') — часть селектора, не список
+      const parts = splitList(key)
+      if (parts.length > 1) {
         for (const part of parts) {
-          if (node.classes.includes(part)) {
+          if (!htmlTags.has(part) && node.classes.includes(part)) {
             cov.classes.add(`${nodePath.join(' > ')}::${part}`)
             walkStyle(value, node, nodePath, component, file, loose)
             continue
@@ -590,7 +602,11 @@ export const lintProject = (
             prop.name,
             `${component}: "${key}" is not in the markup of ` +
               `${nodePath.join(' > ')} — the rule will compile as a direct ` +
-              `child and will most likely match nothing`
+              `child and will most likely match nothing` +
+              (node.classes.includes(key)
+                ? `; the element carries the class "${key}" — a class named ` +
+                  `like a tag is written "'.${key}'"`
+                : '')
           )
         } else if (node.openClasses) {
           // класс, которого мы не видим: элемент тот же, поэтому идём внутрь
@@ -711,7 +727,27 @@ export const lintProject = (
 
         const componentName = match[1]
         const skeleton = skeletons.get(componentName)
-        if (!skeleton) continue // несуществующий Markup.X — уже красное у tsc
+        if (!skeleton) {
+          // tsc тут уже красный, но его «нет члена Markup.X» не объясняет
+          // главного: сборка эту пару молча пропустит, CSS не будет. Причина
+          // бывает двух сортов — корень есть, но без класса-имени
+          // (прозрачный компонент), или корня не видно вовсе
+          const transparent = project.transparent.some(
+            (c) => c.name === componentName
+          )
+          warn(
+            abs,
+            decl.initializer.type,
+            transparent
+              ? `${componentName}: no element of its markup carries the class ` +
+                  `"${componentName}", so the component is transparent and this ` +
+                  `pair compiles to nothing — put the class on its root`
+              : `${componentName}: no markup found for this pair, so it compiles ` +
+                  `to nothing — either there is no such component, or its root ` +
+                  `is not visible (returned from a call, for example)`
+          )
+          continue
+        }
         styledExports.add(componentName)
 
         if (decl.name.text !== componentName) {
@@ -799,6 +835,9 @@ export const lintProject = (
     }
   }
 
+  if (opts.parseCache) {
+    prune(opts.parseCache.styles, new Set(sourceCache.keys()))
+  }
   return warnings
 }
 

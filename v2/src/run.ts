@@ -16,6 +16,7 @@ import { emitEnv } from './emit-env.ts'
 import { emitCss } from './emit-css.ts'
 import { lintProject, type Warning } from './lint-core.ts'
 import type { ResolvedConfig } from './config.ts'
+import { checkShortcuts } from './shortcuts.ts'
 
 export type BuildResult = {
   summary: string
@@ -68,6 +69,7 @@ export const buildOnce = async (
 
   const warnings = [
     ...checkCollections(collections),
+    ...checkShortcuts(config),
     ...lintProject(project, {
       appRoot: config.appRoot,
       stylesDir: config.stylesDir,

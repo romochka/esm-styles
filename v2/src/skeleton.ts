@@ -53,14 +53,24 @@ export type ComponentSkeleton = {
   /** класс-имя отдан обёртке: она кладёт его на СВОЙ корень, а нашу разметку
    *  рендерит в своём {children}. Дерево между `.Name` и разметкой — дерево
    *  обёртки; конвейер достаёт его, если обёртка из проекта. */
-  forwarded?: {
-    /** имя обёртки, как написано в JSX */
-    to: string
-    /** наша разметка — то, что уйдёт в её {children} */
-    content?: SkeletonNode
-    /** className места использования не сводится к литералам */
-    open: boolean
-  }
+  forwarded?: Forward
+  /** ветки корня, где класс-имя отдан чужому компоненту, а не элементу:
+   *  `href ? <Link className="X"> : <button className="X">`. Экстрактор
+   *  не знает, что рендерит Link, — узнает конвейер (карта renders, обёртка
+   *  из проекта); выбросить ветку значило бы соврать о теге корня */
+  alternatives?: Forward[]
+}
+
+/** Класс-имя, отданный чужому компоненту в одной ветке корня. */
+export type Forward = {
+  /** имя обёртки, как написано в JSX */
+  to: string
+  /** наша разметка — то, что уйдёт в её {children} */
+  content?: SkeletonNode
+  /** className места использования не сводится к литералам */
+  open: boolean
+  /** классы места использования (кроме неразборного) — они ляжут на корень */
+  classes: string[]
 }
 
 const kebabToCamel = (s: string): string =>
@@ -345,7 +355,14 @@ const attachElement = (
     if (ts.isJsxElement(el) && el.children.length) {
       const content = emptyNode('#slot')
       for (const child of el.children) visitJsxChild(child, content)
-      if (content.children.length || content.components.length || content.free)
+      // одинокий {children} тоже содержимое: провайдер контекста или
+      // обёртка с одним {children} передают разметку места использования дальше
+      if (
+        content.children.length ||
+        content.components.length ||
+        content.free ||
+        content.slot
+      )
         slot = content
     }
     // className места использования — для карты renders
@@ -524,15 +541,17 @@ const isDynamicTag = (el: JsxEl, known: ReadonlySet<string>): boolean =>
   isComponentEl(el) && !known.has(tagNameOf(el).split('.')[0])
 
 type BoundarySearch =
-  | { kind: 'element'; node: SkeletonNode; tagKnown: boolean }
   | {
-      kind: 'forwarded'
-      to: string
-      content?: SkeletonNode
-      open: boolean
+      kind: 'element'
+      node: SkeletonNode
+      tagKnown: boolean
+      /** ветки того же места, где класс ушёл чужому компоненту */
+      alternatives: Forward[]
     }
-  /** класс отдан, но кому — не разобрать: дерева не будет */
-  | { kind: 'blind' }
+  | { kind: 'forwarded'; forward: Forward }
+  /** класс отдан нескольким чужим компонентам: дерево — только если
+   *  конвейер развернёт их все */
+  | { kind: 'blind'; alternatives: Forward[] }
   | { kind: 'none' }
 
 /**
@@ -555,18 +574,19 @@ type BoundarySearch =
  * Несколько альтернатив в одном месте (`cond ? <A/> : <B/>`) — обёртки разные,
  * а дерево у них общим быть не обязано; тут по-прежнему остаётся слепота.
  */
-const forwardedTo = (alternatives: JsxEl[]): BoundarySearch => {
-  if (alternatives.length !== 1) return { kind: 'blind' }
-  const el = alternatives[0]
+const forwardOf = (el: JsxEl): Forward => {
   const opening = ts.isJsxElement(el) ? el.openingElement : el
   let open = false
+  let classes: string[] = []
   for (const attr of opening.attributes.properties) {
     if (
       ts.isJsxAttribute(attr) &&
       attr.name.getText() === 'className' &&
       attr.initializer
     ) {
-      open = readClasses(attr.initializer).open
+      const read = readClasses(attr.initializer)
+      open = read.open
+      classes = read.words.filter(isClassWord).map(kebabToCamel)
     }
   }
   let content: SkeletonNode | undefined
@@ -576,8 +596,13 @@ const forwardedTo = (alternatives: JsxEl[]): BoundarySearch => {
     if (node.children.length || node.components.length || node.free)
       content = node
   }
-  return { kind: 'forwarded', to: tagNameOf(el), content, open }
+  return { to: tagNameOf(el), content, open, classes }
 }
+
+const forwardedTo = (alternatives: JsxEl[]): BoundarySearch =>
+  alternatives.length === 1
+    ? { kind: 'forwarded', forward: forwardOf(alternatives[0]) }
+    : { kind: 'blind', alternatives: alternatives.map(forwardOf) }
 
 const findBoundary = (
   roots: (ts.JsxElement | ts.JsxSelfClosingElement | ts.JsxFragment)[],
@@ -619,7 +644,10 @@ const findBoundary = (
       const tagKnown =
         !!node.tag && nodes.every((n) => n.tag === node.tag)
       for (const other of nodes.slice(1)) mergeNode(node, other)
-      return { kind: 'element', node, tagKnown }
+      const foreign = alternatives
+        .filter((el) => isComponentEl(el) && !isDynamicTag(el, known))
+        .map(forwardOf)
+      return { kind: 'element', node, tagKnown, alternatives: foreign }
     }
     const next: JsxEl[][] = []
     for (const slot of level) {
@@ -649,6 +677,10 @@ const unwrapHoc = (expr: ts.Expression): FunctionLike | undefined => {
  * остальные ветки: у switch-опции так терялись оба `<span>`, и оставалась
  * только ссылка.
  *
+ * Сам возврат разбирается как место в дереве: тернарник, `&&`, скобки и const
+ * дают варианты, как у детей. Раньше здесь признавался только голый JSX, и
+ * `return href ? <a/> : <button/>` оставлял пару без корня — молча.
+ *
  * `return null` корнем не считается — unwrapJsx его отсеивает.
  */
 const findRootJsx = (
@@ -656,17 +688,20 @@ const findRootJsx = (
 ): (ts.JsxElement | ts.JsxSelfClosingElement | ts.JsxFragment)[] => {
   const body = fn.body
   if (!body) return []
-  if (!ts.isBlock(body)) {
-    const jsx = unwrapJsx(body)
-    return jsx ? [jsx] : []
-  }
   const out: (ts.JsxElement | ts.JsxSelfClosingElement | ts.JsxFragment)[] = []
+  const collect = (expr: ts.Expression): void => {
+    for (const node of throughConsts(expr, new Set())) {
+      const jsx = ts.isExpression(node) ? unwrapJsx(node) : undefined
+      if (jsx) out.push(jsx)
+    }
+  }
+  if (!ts.isBlock(body)) {
+    collect(body)
+    return out
+  }
   const visit = (node: ts.Node): void => {
     if (ts.isReturnStatement(node)) {
-      if (node.expression) {
-        const jsx = unwrapJsx(node.expression)
-        if (jsx) out.push(jsx)
-      }
+      if (node.expression) collect(node.expression)
       return
     }
     // вложенная функция возвращает своё, а не корень компонента
@@ -682,12 +717,8 @@ const findRootJsx = (
   return out
 }
 
-/** Извлекает скелеты всех PascalCase-компонентов файла, возвращающих JSX. */
-export const extractComponents = (
-  filePath: string,
-  sourceText: string
-): ComponentSkeleton[] => {
-  const sourceFile = ts.createSourceFile(
+const parseTsx = (filePath: string, sourceText: string): ts.SourceFile =>
+  ts.createSourceFile(
     filePath,
     sourceText,
     ts.ScriptTarget.Latest,
@@ -695,6 +726,64 @@ export const extractComponents = (
     ts.ScriptKind.TSX
   )
 
+/** Извлекает скелеты всех PascalCase-компонентов файла, возвращающих JSX. */
+export const extractComponents = (
+  filePath: string,
+  sourceText: string
+): ComponentSkeleton[] => componentsOf(parseTsx(filePath, sourceText))
+
+/** Всё, что ядро берёт из одного .tsx, — за один разбор. Разбор — самое
+ *  дорогое, что тут есть, а скелет и импорты читаются из одного и того же
+ *  дерева. */
+export const extractFile = (
+  filePath: string,
+  sourceText: string
+): {
+  components: ComponentSkeleton[]
+  imports: Map<string, string>
+  contexts: string[]
+} => {
+  const sourceFile = parseTsx(filePath, sourceText)
+  return {
+    components: componentsOf(sourceFile),
+    imports: importsOf(sourceFile),
+    contexts: contextsOf(sourceFile),
+  }
+}
+
+/**
+ * Контексты, объявленные в файле: `const X = createContext(…)`
+ * (и `React.createContext`, и с типом-аргументом). `<X value>` из React 19 —
+ * провайдер: DOM он не рисует, только передаёт children, и узлом скелета
+ * быть не должен. Узнать его по одному JSX нельзя — `<X>` выглядит как
+ * любой компонент, — поэтому смотрим, чем X объявлен.
+ */
+const contextsOf = (sourceFile: ts.SourceFile): string[] => {
+  const names: string[] = []
+  sourceFile.forEachChild((node) => {
+    if (!ts.isVariableStatement(node)) return
+    for (const decl of node.declarationList.declarations) {
+      if (!ts.isIdentifier(decl.name) || !decl.initializer) continue
+      if (!ts.isCallExpression(decl.initializer)) continue
+      const callee = decl.initializer.expression
+      const fn = ts.isPropertyAccessExpression(callee) ? callee.name : callee
+      if (ts.isIdentifier(fn) && fn.text === 'createContext')
+        names.push(decl.name.text)
+    }
+  })
+  return names
+}
+
+/** Контексты .ts-файла. Разбираем, только если в тексте вообще есть
+ *  createContext: в .ts проекта их единицы, а файлов много. */
+export const extractContexts = (filePath: string, sourceText: string): string[] =>
+  sourceText.includes('createContext')
+    ? contextsOf(
+        ts.createSourceFile(filePath, sourceText, ts.ScriptTarget.Latest, false, ts.ScriptKind.TS)
+      )
+    : []
+
+const componentsOf = (sourceFile: ts.SourceFile): ComponentSkeleton[] => {
   const candidates: { name: string; fn: FunctionLike }[] = []
   // имена, которые в этом файле точно означают компонент: импортированные
   // и объявленные наверху. Всё остальное PascalCase в JSX — локальная
@@ -755,7 +844,7 @@ export const extractComponents = (
         root,
         styled: true,
         rootTagKnown: false,
-        forwarded: { to: found.to, content: found.content, open: found.open },
+        forwarded: found.forward,
       })
       continue
     }
@@ -770,7 +859,13 @@ export const extractComponents = (
       const root = emptyNode('')
       root.openClasses = true
       root.unknownTree = true
-      skeletons.push({ name, root, styled: true, rootTagKnown: false })
+      skeletons.push({
+        name,
+        root,
+        styled: true,
+        rootTagKnown: false,
+        alternatives: found.alternatives,
+      })
       continue
     }
 
@@ -794,7 +889,13 @@ export const extractComponents = (
     // стилей. Всё, что над ним, нас не касается — селекторы вниз не смотрят.
     const root = found.node
     root.classes = root.classes.filter((c) => c !== name)
-    skeletons.push({ name, root, styled: true, rootTagKnown: found.tagKnown })
+    skeletons.push({
+      name,
+      root,
+      styled: true,
+      rootTagKnown: found.tagKnown,
+      ...(found.alternatives.length ? { alternatives: found.alternatives } : {}),
+    })
   }
   return skeletons
 }
@@ -805,14 +906,9 @@ export const extractComponents = (
 export const extractImports = (
   filePath: string,
   sourceText: string
-): Map<string, string> => {
-  const sourceFile = ts.createSourceFile(
-    filePath,
-    sourceText,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TSX
-  )
+): Map<string, string> => importsOf(parseTsx(filePath, sourceText))
+
+const importsOf = (sourceFile: ts.SourceFile): Map<string, string> => {
   const imports = new Map<string, string>()
   sourceFile.forEachChild((node) => {
     if (!ts.isImportDeclaration(node) || !node.importClause) return

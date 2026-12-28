@@ -27,7 +27,8 @@ export default {
 
   shortcuts: {
     '@mobile': '@media (max-width: 767px)',
-    '@dark': '@media (prefers-color-scheme: dark)',
+    // '@light'/'@dark' не пишем: их выводит коллекция theme (colorScheme) —
+    // и для темы, выбранной вручную, и для системной
   },
 
   tokensPath: './tokens',

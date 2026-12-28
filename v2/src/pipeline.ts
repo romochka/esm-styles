@@ -4,9 +4,11 @@
 
 import path from 'node:path'
 import ts from 'typescript'
-import { extractComponents, extractImports, mergeNode } from './skeleton.ts'
+import { extractContexts, extractFile, mergeNode } from './skeleton.ts'
+import { prune, type ParseCache } from './parse-cache.ts'
 import { diskHost, type SourceHost } from './host.ts'
 import type {
+  Forward,
   ComponentSkeleton,
   ComponentUsage,
   SkeletonNode,
@@ -58,7 +60,9 @@ const findSlot = (node: SkeletonNode): SkeletonNode | undefined => {
 export const loadProject = (
   appRoot: string,
   renders: Record<string, string> = {},
-  host: SourceHost = diskHost
+  host: SourceHost = diskHost,
+  /** разобранное прошлыми сборками: файл с тем же текстом не разбирается */
+  cache?: ParseCache
 ): Project => {
   const tsxFiles = host
     .listFiles(appRoot, ['.tsx'])
@@ -67,15 +71,24 @@ export const loadProject = (
 
   const components: ProjectComponent[] = []
   const importsBySource = new Map<string, Map<string, string>>()
+  const contextsBySource = new Map<string, string[]>()
+  const touched = new Set<string>()
   for (const rel of tsxFiles) {
     const abs = path.join(appRoot, rel)
     const text = host.readFile(abs)
     if (text === undefined) continue
-    for (const skeleton of extractComponents(abs, text)) {
-      components.push({ ...skeleton, source: rel })
-    }
-    importsBySource.set(rel, extractImports(abs, text))
+    touched.add(abs)
+    const hit = cache?.markup.get(abs)
+    const entry = hit && hit.text === text ? hit : { text, ...extractFile(abs, text) }
+    if (cache && entry !== hit) cache.markup.set(abs, entry)
+    // Конвейер дальше вклеивает и сливает узлы, а разобранное должно
+    // пережить эту сборку нетронутым — поэтому из кэша отдаём копию.
+    const own = cache ? structuredClone(entry.components) : entry.components
+    for (const skeleton of own) components.push({ ...skeleton, source: rel })
+    importsBySource.set(rel, cache ? new Map(entry.imports) : entry.imports)
+    contextsBySource.set(rel, entry.contexts)
   }
+  if (cache) prune(cache.markup, touched)
   const fileSet = new Set(tsxFiles)
 
   const byName = new Map<string, ProjectComponent[]>()
@@ -119,20 +132,23 @@ export const loadProject = (
     }
   }
 
+  /** Путь импорта (относительного или алиасного) от корня приложения,
+   *  ещё без расширения. Пакетный импорт — undefined. */
+  const importBase = (fromSource: string, spec: string): string | undefined => {
+    if (spec.startsWith('.'))
+      return path.normalize(path.join(path.dirname(fromSource), spec))
+    const alias = aliases.find((a) => spec.startsWith(a.prefix))
+    if (!alias) return undefined
+    return path.normalize(path.join(alias.target, spec.slice(alias.prefix.length)))
+  }
+
   /** Файл проекта, на который указывает импорт (относительный или алиасный). */
   const resolveImportSource = (
     fromSource: string,
     spec: string
   ): string | undefined => {
-    let raw: string | undefined
-    if (spec.startsWith('.')) {
-      raw = path.join(path.dirname(fromSource), spec)
-    } else {
-      const alias = aliases.find((a) => spec.startsWith(a.prefix))
-      if (alias) raw = path.join(alias.target, spec.slice(alias.prefix.length))
-    }
-    if (!raw) return undefined
-    const base = path.normalize(raw)
+    const base = importBase(fromSource, spec)
+    if (!base) return undefined
     const variants = [
       base,
       `${base}.tsx`,
@@ -140,6 +156,47 @@ export const loadProject = (
       base.replace(/\.(js|jsx|ts)$/, '.tsx'),
     ]
     return variants.find((v) => fileSet.has(v))
+  }
+
+  /**
+   * Контексты .ts-файлов читаются по требованию: только тех, на которые
+   * ссылается разметка. Обходить ради них все .ts проекта незачем.
+   */
+  const tsContexts = new Map<string, string[]>()
+  const touchedTs = new Set<string>()
+  const contextsOfTs = (fromSource: string, spec: string): string[] => {
+    const base = importBase(fromSource, spec)
+    if (!base) return []
+    const variants = [
+      base,
+      `${base}.ts`,
+      path.join(base, 'index.ts'),
+      base.replace(/\.js$/, '.ts'),
+    ].filter((v) => v.endsWith('.ts'))
+    for (const rel of variants) {
+      if (tsContexts.has(rel)) return tsContexts.get(rel)!
+      const abs = path.join(appRoot, rel)
+      const text = host.readFile(abs)
+      if (text === undefined) continue
+      touchedTs.add(abs)
+      const hit = cache?.contexts.get(abs)
+      const names = hit && hit.text === text ? hit.names : extractContexts(abs, text)
+      if (cache && hit?.names !== names) cache.contexts.set(abs, { text, names })
+      tsContexts.set(rel, names)
+      return names
+    }
+    return []
+  }
+
+  /** `<X>` — провайдер контекста: X объявлен через createContext в этом
+   *  файле или в том, откуда импортирован. */
+  const isContext = (name: string, fromSource: string): boolean => {
+    if (contextsBySource.get(fromSource)?.includes(name)) return true
+    const spec = importsBySource.get(fromSource)?.get(name)
+    if (!spec) return false
+    const target = resolveImportSource(fromSource, spec)
+    if (target) return contextsBySource.get(target)?.includes(name) ?? false
+    return contextsOfTs(fromSource, spec).includes(name)
   }
 
   const resolveUsageTarget = (
@@ -196,7 +253,21 @@ export const loadProject = (
 
   const inlineTransparent = (node: SkeletonNode, fromSource: string): void => {
     const boundaries: ComponentUsage[] = []
-    for (const usage of node.components) {
+    // очередь, а не обход: провайдер контекста отдаёт своих детей-компонентов
+    // в ту же точку, и их тоже надо разрешить
+    const queue = [...node.components]
+    for (let usage = queue.shift(); usage; usage = queue.shift()) {
+      // провайдер контекста DOM не рисует: его дети — дети этого узла
+      if (isContext(usage.name, fromSource)) {
+        if (usage.slot) {
+          node.free = node.free || usage.slot.free
+          node.slot = node.slot || usage.slot.slot
+          for (const child of usage.slot.children)
+            attachChild(node, cloneNode(child))
+          queue.push(...usage.slot.components)
+        }
+        continue
+      }
       // карта renders: библиотечный компонент с известным DOM-корнем —
       // прозрачный-с-тегом; className и children считаются доставленными
       if (renders[usage.name]) {
@@ -246,28 +317,48 @@ export const loadProject = (
   /**
    * Класс-имя отдан обёртке: `<Resizer className='Island'>`. Класс лежит
    * на корне обёртки, наша разметка — в её {children}, а всё, что между, —
-   * это её собственное дерево. Обёртка из проекта, значит дерево известно:
-   * берём её скелет и вклеиваем в его слот нашу разметку.
+   * это её собственное дерево. Разворачиваем двумя путями:
    *
-   * Тег корня остаётся неизвестным: он принадлежит обёртке (и часто приходит
-   * пропом `as`), поэтому в селектор идёт только `.Name`.
+   *  - карта renders (`Link: 'a'`): обёртка библиотечная, но её корень
+   *    известен — это `<a>` с нашими классами и нашей разметкой внутри.
+   *    Тег известен;
+   *  - обёртка из проекта: берём её скелет и вклеиваем в его слот нашу
+   *    разметку. Тег остаётся неизвестным: он принадлежит обёртке (и часто
+   *    приходит пропом `as`), поэтому в селектор идёт только `.Name`.
    *
    * Возвращает undefined там, где разворачивать нечего — обёртка
-   * библиотечная, разметки в ней не видно или у неё нет {children};
-   * тогда остаётся прежняя слепота.
+   * библиотечная и не в renders, разметки в ней не видно или у неё нет
+   * {children}; тогда остаётся прежняя слепота.
    */
-  const unwrapForwarded = (
+  const expandForward = (
+    forwarded: Forward,
     entry: ProjectComponent
-  ): SkeletonNode | undefined => {
-    const forwarded = entry.forwarded
-    if (!forwarded) return undefined
+  ): { node: SkeletonNode; tagKnown: boolean } | undefined => {
+    const tag = renders[forwarded.to]
+    if (tag) {
+      const node: SkeletonNode = {
+        tag,
+        classes: forwarded.classes.filter((c) => c !== entry.name),
+        children: [],
+        components: [],
+        free: forwarded.content?.free ?? false,
+        openClasses: forwarded.open,
+        slot: false,
+      }
+      if (forwarded.content) {
+        const content = cloneNode(forwarded.content)
+        node.components = content.components
+        for (const child of content.children) attachChild(node, child)
+      }
+      // содержимое — наше, и резолвится в НАШЕМ файле
+      inlineTransparent(node, entry.source)
+      return { node, tagKnown: true }
+    }
     const target = resolveUsageTarget(forwarded.to, entry.source)
     if (!target) return undefined
     const root = cloneNode(resolveComponent(target))
     if (forwarded.content) {
       const content = cloneNode(forwarded.content)
-      // содержимое — наше, и резолвится в НАШЕМ файле; дерево обёртки уже
-      // развёрнуто в её собственном
       inlineTransparent(content, entry.source)
       if (!findSlot(root)) {
         console.warn(
@@ -283,8 +374,10 @@ export const loadProject = (
     // в покрытии
     root.classes = root.classes.filter((c) => c !== target.name)
     root.openClasses = root.openClasses || forwarded.open
-    return root
+    return { node: root, tagKnown: false }
   }
+
+  const tagKnownOf = new Map<ProjectComponent, boolean>()
 
   const resolveComponent = (entry: ProjectComponent): SkeletonNode => {
     if (resolved.has(entry)) return resolved.get(entry)!
@@ -292,20 +385,54 @@ export const loadProject = (
       throw new Error(`Cycle of transparent subcomponents through ${entry.name}`)
     }
     resolving.add(entry)
-    let root = unwrapForwarded(entry)
+    let root: SkeletonNode | undefined
+    let tagKnown = entry.rootTagKnown
+    const alternatives = entry.alternatives ?? []
+    if (entry.forwarded) {
+      const found = expandForward(entry.forwarded, entry)
+      if (found) ({ node: root, tagKnown } = found)
+    } else if (entry.root.unknownTree && alternatives.length) {
+      // класс ушёл нескольким чужим компонентам: дерево знаем, только если
+      // знаем каждого, иначе — прежняя слепота
+      const found = alternatives.map((a) => expandForward(a, entry))
+      if (found.every((f) => f)) {
+        root = found[0]!.node
+        tagKnown = found.every((f) => f!.tagKnown && f!.node.tag === root!.tag)
+        for (const f of found.slice(1)) mergeNode(root, f!.node)
+      }
+    }
     if (!root) {
       root = cloneNode(entry.root)
       inlineTransparent(root, entry.source)
+      // ветки того же места у элемента-корня: у каждой свой тег и своё
+      // дерево. Неразвёрнутую ветку не видим, но тег корня она уже
+      // не даёт утверждать
+      if (!entry.root.unknownTree) {
+        for (const a of alternatives) {
+          const found = expandForward(a, entry)
+          if (!found) {
+            tagKnown = false
+            continue
+          }
+          if (!found.tagKnown || found.node.tag !== root.tag) tagKnown = false
+          mergeNode(root, found.node)
+        }
+      }
     }
     resolving.delete(entry)
     resolved.set(entry, root)
+    tagKnownOf.set(entry, tagKnown)
     return root
   }
 
   const styled = components
     .filter((c) => c.styled)
-    .map((c) => ({ ...c, root: resolveComponent(c) }))
+    .map((c) => {
+      const root = resolveComponent(c)
+      return { ...c, root, rootTagKnown: tagKnownOf.get(c)! }
+    })
   const transparent = components.filter((c) => !c.styled)
+  if (cache) prune(cache.contexts, touchedTs)
 
   return { components, styled, transparent }
 }

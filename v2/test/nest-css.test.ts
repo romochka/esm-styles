@@ -8,6 +8,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  splitList,
   splitSteps,
   joinSteps,
   nestRules,
@@ -158,4 +159,18 @@ test('объявления родителя после вложенного пр
     'section.Serp > ol',
     'section.Serp > ol > li > article',
   ])
+})
+
+test('список делится только по запятым верхнего уровня', () => {
+  assert.deepEqual(splitList('h1, h2'), ['h1', 'h2'])
+  assert.deepEqual(splitList(':is(h1, h2) + p'), [':is(h1, h2) + p'])
+  assert.deepEqual(
+    splitList(':where(a:not(.x, .x a), button.y), p'),
+    [':where(a:not(.x, .x a), button.y)', 'p']
+  )
+  assert.deepEqual(splitList('a[title="a, b"], [data-x=\'1,2\']'), [
+    'a[title="a, b"]',
+    "[data-x='1,2']",
+  ])
+  assert.deepEqual(splitList('a, , b'), ['a', 'b'])
 })
